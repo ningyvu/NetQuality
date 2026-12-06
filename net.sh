@@ -246,7 +246,7 @@ sroute[sh]="SH "
 sroute[gz]="GZ "
 sroute[tcp]="TCP:  "
 sroute[udp]="UDP:  "
-sspeedtest[title]="6. CN NetSpeed $Font_I${Font_U}Send$Font_Suffix ${Font_I}Delay ${Font_U}Receive$Font_Suffix ${Font_I}Delay$Font_Suffix||Unit: ${Font_U}Mbps$Font_Suffix$Font_I ms  ${Font_U}Send$Font_Suffix ${Font_I}Delay ${Font_U}Receive$Font_Suffix ${Font_I}Delay$Font_Suffix"
+sspeedtest[title]="6. CN Speed    $Font_I${Font_U}Send$Font_Suffix ${Font_I}Delay$Font_Suffix    $Font_I${Font_U}Recv$Font_Suffix ${Font_I}Delay$Font_Suffix||Unit: ${Font_U}Mbps$Font_Suffix ms  $Font_I${Font_U}Send$Font_Suffix ${Font_I}Delay$Font_Suffix    $Font_I${Font_U}Recv$Font_Suffix ${Font_I}Delay$Font_Suffix"
 sspeedtest[failed]="$Font_YellowDomestic speedtest could not be completed.$Font_Suffix"
 siperf[title]="7. Global Network   $Font_I${Font_U}Send$Font_Suffix ${Font_I}Retr ${Font_U}Recv$Font_Suffix ${Font_I}Retr$Font_Suffix||Unit: ms ${Font_U}Mbps$Font_Suffix$Font_I Delay ${Font_U}Send$Font_Suffix ${Font_I}Retr ${Font_U}Recv$Font_Suffix ${Font_I}Retr$Font_Suffix"
 siperf[send]=" Send"
@@ -344,7 +344,7 @@ sroute[sh]="上海"
 sroute[gz]="广州"
 sroute[tcp]="TCP："
 sroute[udp]="UDP："
-sspeedtest[title]="六、国内测速   $Font_I$Font_U发送$Font_Suffix  $Font_I延迟    $Font_U接收$Font_Suffix  $Font_I延迟$Font_Suffix||单位：${Font_U}Mbps$Font_Suffix$Font_I ms  $Font_U发送$Font_Suffix  $Font_I延迟    $Font_U接收$Font_Suffix  $Font_I延迟$Font_Suffix"
+sspeedtest[title]="六、国内测速   $Font_I$Font_U发送$Font_Suffix  $Font_I延迟$Font_Suffix    $Font_I$Font_U接收$Font_Suffix  $Font_I延迟$Font_Suffix||单位：${Font_U}Mbps$Font_Suffix ms  $Font_I$Font_U发送$Font_Suffix  $Font_I延迟$Font_Suffix    $Font_I$Font_U接收$Font_Suffix  $Font_I延迟$Font_Suffix"
 sspeedtest[failed]="$Font_Yellow国内单线程测速未完成。$Font_Suffix"
 siperf[title]="七、国际互连   $Font_I延迟 $Font_U发送$Font_Suffix $Font_I重传 $Font_U接收$Font_Suffix $Font_I重传$Font_Suffix||单位：ms ${Font_U}Mbps$Font_Suffix$Font_I  延迟 $Font_U发送$Font_Suffix $Font_I重传 $Font_U接收$Font_Suffix $Font_I重传$Font_Suffix"
 siperf[send]="之发送"
@@ -2327,28 +2327,35 @@ show_speedtest() {
     printf '%b\n' "${sspeedtest[failed]}"
     return
   fi
-  local city provider send send_delay receive receive_delay status name padding count=0
-  while IFS=$'\t' read -r city provider send send_delay receive receive_delay status; do
-    name="$city$provider"
-    [[ $YY == "en" ]] && name="$city $provider"
-    padding=$((13 - $(calculate_display_width "$name")))
+  local name width send send_delay receive receive_delay status padding label metrics i right split
+  local -a nodes=()
+  while IFS=$'\t' read -r name width send send_delay receive receive_delay status; do
+    padding=$((13 - width))
     [[ $padding -ge 0 ]] || padding=0
-    ((count % 2 == 0)) || printf '||'
-    printf '%b%s%*s%b' "$Font_Cyan" "$name" "$padding" '' "$Font_Suffix"
+    printf -v label '%b%s%*s%b' "$Font_Cyan" "$name" "$padding" '' "$Font_Suffix"
     if [[ "$status" == "SKIP" ]]; then
-      printf '%6s%6s  %6s%6s' '-' '-' '-' '-'
+      printf -v metrics '%6s%6s  %6s%6s' '-' '-' '-' '-'
     else
       [[ "$send" != "null" ]] || send=-1
       [[ "$receive" != "null" ]] || receive=-1
-      printf '%b%b  %b%b' "$(convert_b2m "$send")" "$(convert_delay "$send_delay")" \
+      printf -v metrics '%b%b  %b%b' "$(convert_b2m "$send")" "$(convert_delay "$send_delay")" \
         "$(convert_b2m "$receive")" "$(convert_delay "$receive_delay")"
     fi
-    ((count+=1))
-    ((count % 2 != 0)) || printf '\n'
-  done < <(jq -r '.[] | [.City,.Provider,.SendSpeed,.SendDelay,.ReceiveSpeed,.ReceiveDelay,.Status] | @tsv' <<<"$speedtest_data")
-  if ((count % 2 != 0)); then
+    nodes+=("$label$metrics")
+  done < <(jq -r --arg lang "$YY" '
+    .[] | (if $lang == "en" then .City + " " + .Provider else .City + .Provider end) as $name
+    | [$name, ($name | gsub("\\p{Han}"; "  ") | length), .SendSpeed, .SendDelay, .ReceiveSpeed, .ReceiveDelay, .Status]
+    | @tsv
+  ' <<<"$speedtest_data")
+  split=$(( (${#nodes[@]} + 1) / 2 ))
+  for ((i=0; i<split; i++)); do
+    right=$((i + split))
+    printf '%s' "${nodes[i]}"
+    if ((right < ${#nodes[@]})); then
+      printf '||%s' "${nodes[right]}"
+    fi
     printf '\n'
-  fi
+  done
 }
 show_head(){
 echo -ne "\r$(printf '%80s'|tr ' ' '*')\n"
