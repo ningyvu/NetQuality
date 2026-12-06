@@ -15,7 +15,7 @@
 - Base data sourced from *BGP.TOOLS* and *BGP.HE.NET* databases
 - Intuitive display of upstream and access information
 - Return latency tests for China Mainland’s 31 provinces/cities/autonomous regions via China Telecom, China Unicom, and China Mobile
-- Speed test for China Mainland’s three major ISPs (including the Greater Bay Area) based on *SPEEDTEST.NET*
+- Domestic single-thread speed tests using TcpQuality nodes on Linux, with IPv4 and IPv6 support
 - Full China Telecom/Unicom/Mobile return route display powered by *NextTrace*
 - Global speed and latency tests across five continents
 - Flexible test modes: latency mode, low data mode, selective section skipping
