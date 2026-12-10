@@ -185,7 +185,10 @@ sinfo[route]="Checking Route to China Mainland"
 sinfo[lroute]=32
 sinfo[moderoute]="Checking Route details to Specified Province"
 sinfo[lmoderoute]=44
-sinfo[speedtest]="Running TcpQuality domestic single-thread speedtest"
+sinfo[speedtest]="Checking China Speedtest: "
+sinfo[lspeedtest]=26
+sinfo[speedtest_init]="Checking China Speedtest"
+sinfo[lspeedtest_init]=24
 sinfo[iperf]="Checking Global Transfer of "
 sinfo[liperf]=28
 sinfo[delayww]="Checking Global TCP Delay"
@@ -248,7 +251,7 @@ sroute[gz]="GZ "
 sroute[tcp]="TCP:  "
 sroute[udp]="UDP:  "
 sspeedtest[title]="6. CN Speed    $Font_I${Font_U}Send$Font_Suffix ${Font_I}Delay$Font_Suffix    $Font_I${Font_U}Recv$Font_Suffix ${Font_I}Delay$Font_Suffix||Unit: ${Font_U}Mbps$Font_Suffix ms  $Font_I${Font_U}Send$Font_Suffix ${Font_I}Delay$Font_Suffix    $Font_I${Font_U}Recv$Font_Suffix ${Font_I}Delay$Font_Suffix"
-sspeedtest[failed]="$Font_YellowDomestic speedtest could not be completed.$Font_Suffix"
+sspeedtest[failed]="${Font_Yellow}Domestic speedtest could not be completed.$Font_Suffix"
 siperf[title]="7. Global Network   $Font_I${Font_U}Send$Font_Suffix ${Font_I}Retr ${Font_U}Recv$Font_Suffix ${Font_I}Retr$Font_Suffix||Unit: ms ${Font_U}Mbps$Font_Suffix$Font_I Delay ${Font_U}Send$Font_Suffix ${Font_I}Retr ${Font_U}Recv$Font_Suffix ${Font_I}Retr$Font_Suffix"
 siperf[send]=" Send"
 siperf[recv]=" Receive"
@@ -282,7 +285,10 @@ sinfo[route]="正在检测大陆三网回程线路"
 sinfo[lroute]=24
 sinfo[moderoute]="正在检测TCP回程详细路由"
 sinfo[lmoderoute]=23
-sinfo[speedtest]="正在运行 TcpQuality 国内单线程测速"
+sinfo[speedtest]="正在检测三网单线程测速之"
+sinfo[lspeedtest]=24
+sinfo[speedtest_init]="正在检测三网单线程测速"
+sinfo[lspeedtest_init]=22
 sinfo[iperf]="正在检测国际互连："
 sinfo[liperf]=18
 sinfo[delayww]="正在检测国际互连TCP大包延迟"
@@ -2303,19 +2309,96 @@ tcpquality_speedtest_json() {
   ' <"$csv"
 }
 
+speedtest_progress_label() {
+  local city="$1" carrier="$2" label
+  if [[ -z "$city" && -z "$carrier" ]]; then
+    return
+  fi
+  if [[ "$YY" == "cn" ]]; then
+    printf '%s%s' "$city" "$carrier"
+    return
+  fi
+  if [[ -z "$carrier" ]]; then
+    case "$city" in
+      *电信) city="${city%电信}"; carrier="电信" ;;
+      *联通) city="${city%联通}"; carrier="联通" ;;
+      *移动) city="${city%移动}"; carrier="移动" ;;
+    esac
+  fi
+  case "$city" in
+    北京) city="Beijing" ;;
+    上海) city="Shanghai" ;;
+    广州) city="Guangzhou" ;;
+    广东) city="Guangdong" ;;
+    深圳) city="Shenzhen" ;;
+    重庆) city="Chongqing" ;;
+  esac
+  case "$carrier" in
+    电信) carrier="CT" ;;
+    联通) carrier="CU" ;;
+    移动) carrier="CM" ;;
+  esac
+  label="$city"
+  [[ -n "$carrier" ]] && label="${label:+$label }$carrier"
+  printf '%s' "$label"
+}
+
+speedtest_display_width() {
+  local text="$1" chars=${#1} bytes
+  bytes=$(printf '%s' "$text" | wc -c)
+  printf '%d' $(( (bytes + chars) / 2 ))
+}
+
+show_speedtest_progress_bar() {
+  local progress_file="$1"
+  local bar="\u280B\u2819\u2839\u2838\u283C\u2834\u2826\u2827\u2807\u280F"
+  local n=${#bar}
+  local done total city carrier step label text text_width dots
+  while sleep 0.1; do
+    if ! kill -0 $main_pid 2>/dev/null; then
+      echo -ne ""
+      exit
+    fi
+    step=$ibar_step
+    label=""
+    if [[ -s "$progress_file" ]]; then
+      IFS='|' read -r done total city carrier < "$progress_file" || true
+      if [[ "$done" =~ ^[0-9]+$ && "$total" =~ ^[0-9]+$ && "$total" -gt 0 ]]; then
+        step=$((36 + done * 12 / total))
+        ((step > 48)) && step=48
+      fi
+      label=$(speedtest_progress_label "$city" "$carrier")
+    fi
+    if [[ -n "$label" ]]; then
+      text="${sinfo[speedtest]}$label"
+    else
+      text="${sinfo[speedtest_init]}"
+    fi
+    text_width=$(speedtest_display_width "$text")
+    dots=$((50 - text_width))
+    ((dots < 1)) && dots=1
+    echo -ne "\r$Font_Cyan$Font_B[$IP]# $text$Font_Cyan$Font_B$(printf '%*s' "$dots" ''|tr ' ' '.') ${bar:ibar++*6%n:6} $(printf '%02d%%' "$step") $Font_Suffix\033[K" 1>&2
+  done
+}
+
 speedtest_test() {
   local family="$1" work
   local core_url="https://raw.githubusercontent.com/ningyvu/TcpQuality/main/runTcpQuality-core.sh"
+  ibar_step=36
   speedtest_text=""
   speedtest_data='[]'
-  printf '%b%s IPv%s%b\n' "$Font_Cyan" "${sinfo[speedtest]}" "$family" "$Font_Suffix" >&2
   work=$(mktemp -d) || return
+  show_speedtest_progress_bar "$work/progress" &
+  bar_pid="$!" && disown "$bar_pid"
+  trap 'kill_progress_bar' RETURN
   if curl -fsSL --connect-timeout 10 --max-time 30 "$core_url" -o "$work/core.sh" &&
-     speedtest_text=$(TCPQUALITY_DOMESTIC_SPEEDTEST=1 TCPQUALITY_DOMESTIC_SPEEDTEST_CSV="$work/rows.csv" \
+     speedtest_text=$(TCPQUALITY_DOMESTIC_SPEEDTEST=1 TCPQUALITY_DOMESTIC_SPEEDTEST_CSV="$work/rows.csv" TCPQUALITY_DOMESTIC_SPEEDTEST_PROGRESS="$work/progress" \
        bash "$work/core.sh" --only-speedtest --no-rank-upload "--v$family" 2>&1); then
     speedtest_data=$(tcpquality_speedtest_json "$work/rows.csv") || speedtest_data='[]'
   fi
-  rm -f "$work/core.sh" "$work/rows.csv"
+  kill_progress_bar
+  trap - RETURN
+  rm -f "$work/core.sh" "$work/rows.csv" "$work/progress" "$work/progress.tmp"
   rmdir "$work"
 }
 
