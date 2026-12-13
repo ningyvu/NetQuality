@@ -2216,12 +2216,6 @@ if [[ $key -eq 41 ]];then
 ping_test "speedtest.fra1.de.leaseweb.net" "TCP" 1400 "$i" "${icity[$key]}" "$key" "$ipv"&
 elif [[ $key -eq 43 ]];then
 ping_test "speedtest.ams1.nl.leaseweb.net" "TCP" 1400 "$i" "${icity[$key]}" "$key" "$ipv"&
-elif [[ $key -eq 51 ]];then
-if [[ $ipv -eq 6 ]];then
-ping_test "speedtest.sao1.edgoo.net" "TCP" 1400 "$i" "${icity[$key]}" "$key" "$ipv"&
-else
-ping_test "${idm[$key]}" "TCP" 1400 "$i" "${icity[$key]}" "$key" "$ipv" "${iportl[$key]}"&
-fi
 else
 ping_test "${idm[$key]}" "TCP" 1400 "$i" "${icity[$key]}" "$key" "$ipv"&
 fi

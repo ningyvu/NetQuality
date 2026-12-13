@@ -91,12 +91,12 @@
   },
   {
     "code": 51,
-    "server": "148.230.60.200",
-    "portl": 30002,
-    "portu": 30009,
-    "provider": "Fortinet",
-    "countrycode": "BR",
-    "city": "SãoPaulo",
-    "cityzh": "圣保罗"
+    "server": "speedtest.masnet.ec",
+    "portl": 5201,
+    "portu": 5209,
+    "provider": "MasNet",
+    "countrycode": "EC",
+    "city": "Ecuador",
+    "cityzh": "厄瓜多尔"
   }
 ]
