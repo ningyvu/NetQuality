@@ -8,7 +8,7 @@ minor_version=$(echo "$current_bash_version"|cut -d'.' -f2)
 if [ "$major_version" -lt 4 ]||{ [ "$major_version" -eq 4 ]&&[ "$minor_version" -lt 3 ];};then
 echo "ERROR: Bash version is $current_bash_version lower than 4.3!"
 echo "Tips: Run the following script to automatically upgrade Bash."
-echo "bash <(curl -sL https://raw.githubusercontent.com/xykt/NetQuality/main/ref/upgrade_bash.sh)"
+echo "bash <(curl -sL https://raw.githubusercontent.com/ningyvu/NetQuality/main/ref/upgrade_bash.sh)"
 exit 0
 fi
 }
@@ -132,9 +132,7 @@ declare usesudo="sudo"
 declare netdata
 shelp_lines=(
 "NETWORK QUALITY CHECK SCRIPT 网络质量体检脚本"
-"Interactive Interface:  bash <(curl -sL https://Net.Check.Place) -EM"
-"交互界面：              bash <(curl -sL https://Net.Check.Place) -M"
-"Parameters 参数运行: bash <(curl -sL https://Net.Check.Place) [-4] [-6] [-f] [-h] [-j] [-l language] [-n] [-o outputpath] [-p] [-y] [-E] [-L] [-M] [-P] [-R province] [-S chapters]"
+"Parameters 参数运行: bash <(curl -sL https://github.com/ningyvu/NetQuality/raw/main/net.sh) [-4] [-6] [-f] [-h] [-j] [-l language] [-n] [-o outputpath] [-p] [-y] [-E] [-L] [-P] [-R province] [-S chapters]"
 "            -4                             Test IPv4                                  测试IPv4"
 "            -6                             Test IPv6                                  测试IPv6"
 "            -f                             Show full IP on reports                    报告展示完整IP地址"
@@ -359,7 +357,7 @@ stail[link]="$Font_I报告链接：$Font_U"
 esac
 }
 countRunTimes(){
-local RunTimes=$(curl $CurlARG -s --max-time 10 "https://hits.xykt.de/net?action=hit" 2>&1)
+local RunTimes=$(curl $CurlARG -fsS --max-time 10 "https://nodequality.org/api/v1/hits/net?action=hit" 2>/dev/null)
 stail[today]=$(echo "$RunTimes"|jq '.daily')
 stail[total]=$(echo "$RunTimes"|jq '.total')
 }
@@ -554,10 +552,10 @@ local timeout=2
 local http_code
 http_code=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout "$timeout" "$url" 2>/dev/null)
 if [[ $http_code == "204" ]];then
-rawgithub="https://github.com/xykt/NetQuality/raw/"
+rawgithub="https://github.com/ningyvu/NetQuality/raw/"
 return 0
 else
-rawgithub="https://testingcf.jsdelivr.net/gh/xykt/NetQuality@"
+rawgithub="https://testingcf.jsdelivr.net/gh/ningyvu/NetQuality@"
 return 1
 fi
 }
@@ -2725,9 +2723,9 @@ esac
 done
 if [[ $mode_menu -eq 1 ]];then
 if [[ $YY == "cn" ]];then
-eval "bash <(curl -sL https://Check.Place) -N"
+echo "交互界面暂不支持，请使用命令行参数运行（-h 查看帮助）。"
 else
-eval "bash <(curl -sL https://Check.Place) -EN"
+echo "Interactive menu is not supported in this fork. Run with -h for options."
 fi
 exit 0
 fi
