@@ -2030,6 +2030,9 @@ local temp_info="$Font_Cyan$Font_B${sinfo[iperf]}$6$Font_Suffix"
 show_progress_bar "$temp_info" $((50-${sinfo[liperf]}-infolen))&
 bar_pid="$!"&&disown "$bar_pid"
 trap "kill_progress_bar" RETURN
+if [[ $4 -eq 6 && $server =~ ^[0-9]+(\.[0-9]+){3}$ ]];then
+return 1
+fi
 for ((i=1; i<=maxtry; i++));do
 port=$((RANDOM%(portu-portl+1)+portl))
 local response=$(timeout 20 iperf3 $ipv$sendrecv -J -t 6 -c "$server" -p "$port" 2>&1)
@@ -2215,6 +2218,12 @@ if [[ $key -eq 41 ]];then
 ping_test "speedtest.fra1.de.leaseweb.net" "TCP" 1400 "$i" "${icity[$key]}" "$key" "$ipv"&
 elif [[ $key -eq 43 ]];then
 ping_test "speedtest.ams1.nl.leaseweb.net" "TCP" 1400 "$i" "${icity[$key]}" "$key" "$ipv"&
+elif [[ $key -eq 51 ]];then
+if [[ $ipv -eq 6 ]];then
+ping_test "speedtest.sao1.edgoo.net" "TCP" 1400 "$i" "${icity[$key]}" "$key" "$ipv"&
+else
+ping_test "${idm[$key]}" "TCP" 1400 "$i" "${icity[$key]}" "$key" "$ipv" "${iportl[$key]}"&
+fi
 else
 ping_test "${idm[$key]}" "TCP" 1400 "$i" "${icity[$key]}" "$key" "$ipv"&
 fi
