@@ -193,21 +193,6 @@ docker run --rm --net=host -it xykt/netquality -E & docker rmi xykt/netquality >
 
 ## Contributions
 
-**Server Sponsors​ *(No ranking implied)*:**
-
-| Sponsor | Logo | Link | 
-| - | - | - |  
-| V.PS | ![vps_logo](https://raw.githubusercontent.com/xykt/NetQuality/main/res/sponsor/logo_vps.png) | [https://v.ps](https://v.ps)| 
-| BAGE | ![bage_logo](https://raw.githubusercontent.com/xykt/NetQuality/main/res/sponsor/logo_bage.png) | [https://bagevm.com](https://bagevm.com)|
-| LisaHost</br>丽萨主机 | ![lisa_logo](https://raw.githubusercontent.com/xykt/NetQuality/main/res/sponsor/logo_lisa.png) | [https://lisahost.com](https://lisahost.com)|   
-| RapidProxy</br>`ISP IP` | ![rapidproxy_logo](https://raw.githubusercontent.com/xykt/NetQuality/main/res/sponsor/logo_rapidproxy.png) | [https://rapidproxy.io](https://www.rapidproxy.io/?ref=gitipquality)| 
-| KFCHost | ![kfchost_logo](https://raw.githubusercontent.com/xykt/NetQuality/main/res/sponsor/logo_kfchost.png) | [https://kfchost.com](https://kfchost.com)| 
-| RFCHost | ![rfchost_logo](https://raw.githubusercontent.com/xykt/NetQuality/main/res/sponsor/logo_rfchost.png) | [https://rfchost.com](https://rfchost.com)| 
-| PO0 | ![po0_logo](https://raw.githubusercontent.com/xykt/NetQuality/main/res/sponsor/logo_po0.png) | [https://po0.io](https://po0.io)|  
-
-##### *E-Mail: sponsor@check.place Telegram Bot: https://t.me/xythebot*
-**Only accepting merchants with long-term stable operations and good reputation*
-
 **Acknowledgments:**
 
 - Thanks to the NextTrace team​ ([Official Site](https://www.nxtrace.org/), [GitHub](https://github.com/nxtrace/NTrace-core)) for providing a stable and reliable ​three-network return route testing tool. The IP geolocation and network path data used in Part 5 of this project are provided by the official NextTrace API.
