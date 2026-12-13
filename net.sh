@@ -1244,14 +1244,17 @@ local rmode="$2"
 local rnum="$3"
 local ipv="$4"
 local response
-local max_retries=10
-local retry_delay=5
+local max_retries=5
 local retry_count=0
 while [[ $retry_count -lt $max_retries ]];do
-response=$(timeout -s SIGKILL 50 nexttrace -p 80 -q 8 -"$ipv" --"$rmode" --raw --psize 1400 "$domain" 2>/dev/null)
-[[ $response != *"*please try again later*"* && $response == *"traceroute to"* ]]&&break
+local psize_args=(--psize 1400)
+((retry_count>=2))&&psize_args=()
+response=$(timeout -s SIGKILL 40 nexttrace -p 80 -q 4 -"$ipv" --"$rmode" --raw "${psize_args[@]}" "$domain" 2>&1)
+if [[ $response != *"please try again later"* && $response != *"rate limit"* && $response != *"Quota"* ]]&&grep -qE '^[0-9]+\|[^*|]+\|' <<<"$response";then
+break
+fi
 retry_count=$((retry_count+1))
-[[ $retry_count -lt $max_retries ]]&&sleep "$retry_delay"
+[[ $retry_count -lt $max_retries ]]&&sleep $((retry_count*3))
 done
 declare -A ips asns regions orgs
 local max_hop=0
@@ -1331,14 +1334,18 @@ elif [[ $all_asn == *AS9929* ]];then
 tresucn="9929"
 elif [[ $all_asn == *AS10099* ]];then
 tresucn="10099"
+elif [[ $all_asn == *AS23764* ]];then
+tresucn="CTGGIA"
 elif [[ $all_asn == *AS4809* ]];then
 tresucn="CN2"
-elif [[ $all_asn == *AS9808* ]];then
+elif [[ $all_asn == *AS58453* || $all_asn == *AS9808* ]];then
 tresucn="CMI"
 elif [[ $all_asn == *AS4134* ]];then
 tresucn="163"
 elif [[ $all_asn == *AS4837* ]];then
 tresucn="4837"
+elif [[ $all_asn =~ AS(4808|140979|17816|136958|17621|17622|17623|4847|4812|58466|56048|56040|56041|24400) ]];then
+tresucn="Hidden"
 fi
 esac
 for ((hop=cn_hop-1; hop>0; hop--));do
@@ -1381,7 +1388,7 @@ local ip="${elements[5]}"
 [[ ${elements[6]} != *"?"* ]]&&local asn="${elements[6]#AS}"
 ips["$hop"]="$ip"
 asns["$hop"]="$asn"
-[[ -n $asn && $asn != *"?"* ]]&&all_asn="$all_asn$asn "
+[[ -n $asn && $asn != *"?"* ]]&&all_asn="${all_asn}AS$asn "
 ((hop>max_hop))&&max_hop="$hop"
 [[ $cn_hop -eq 0 ]]&&[[ $asn =~ ^("58453"|"58807"|"4837"|"10099"|"9929"|"4134"|"4809"|"23764"|"4538"|"7497")$ ]]&&cn_hop="$hop"
 done <<<"$response"
@@ -1489,14 +1496,18 @@ elif [[ $all_asn == *AS9929* ]];then
 tresucn="9929"
 elif [[ $all_asn == *AS10099* ]];then
 tresucn="10099"
+elif [[ $all_asn == *AS23764* ]];then
+tresucn="CTGGIA"
 elif [[ $all_asn == *AS4809* ]];then
 tresucn="CN2"
-elif [[ $all_asn == *AS9808* ]];then
+elif [[ $all_asn == *AS58453* || $all_asn == *AS9808* ]];then
 tresucn="CMI"
 elif [[ $all_asn == *AS4134* ]];then
 tresucn="163"
 elif [[ $all_asn == *AS4837* ]];then
 tresucn="4837"
+elif [[ $all_asn =~ AS(4808|140979|17816|136958|17621|17622|17623|4847|4812|58466|56048|56040|56041|24400) ]];then
+tresucn="Hidden"
 fi
 esac
 for ((hop=cn_hop-1; hop>0; hop--));do
@@ -1528,11 +1539,12 @@ rdomain[6]="sh-cm-v$ipv.ip.zstaticcdn.com"
 rdomain[7]="gd-ct-v$ipv.ip.zstaticcdn.com"
 rdomain[8]="gd-cu-v$ipv.ip.zstaticcdn.com"
 rdomain[9]="gd-cm-v$ipv.ip.zstaticcdn.com"
-local max_threads=18
+local max_threads=4
 local available_memory=1024
 [[ "$(uname)" != "Darwin" ]]&&available_memory=$(free -m|awk '/Mem:/ {print $7}')
 local max_threads_by_memory=$(echo "$available_memory / 28"|bc)
 ((max_threads_by_memory<max_threads))&&max_threads=$max_threads_by_memory
+((max_threads<1))&&max_threads=1
 local current_threads=0
 local tmpresult=$(for i in $(seq 1 18)
 do
@@ -1548,7 +1560,7 @@ if ((current_threads>=max_threads));then
 wait -n
 ((current_threads--))
 else
-sleep 2
+sleep 1
 fi
 done
 wait)
@@ -1752,16 +1764,21 @@ case "$rmode" in
 2)tmode="--udp"
 esac
 local output
-local max_retries=10
-local retry_delay=5
+local clean_output
+local max_retries=5
 local retry_count=0
 while [[ $retry_count -lt $max_retries ]];do
-output=$(timeout -s SIGKILL 50 nexttrace -p 80 -q 8 -"$ipv" "$tmode" --psize 1400 "$domain" 2>/dev/null)
-[[ $output != *"*please try again later*"* && $output == *"traceroute to"* ]]&&break
+local psize_args=(--psize 1400)
+((retry_count>=2))&&psize_args=()
+output=$(timeout -s SIGKILL 40 nexttrace -p 80 -q 4 -"$ipv" "$tmode" "${psize_args[@]}" "$domain" 2>&1)
+clean_output=$(echo "$output"|sed 's/\x1b\[[0-9;]*m//g')
+if [[ $clean_output != *"please try again later"* && $clean_output != *"rate limit"* && $clean_output != *"Quota"* ]]&&grep -qE '^[[:space:]]*[0-9]+[[:space:]]+[0-9a-fA-F.:]+[[:space:]]' <<<"$clean_output";then
+break
+fi
 retry_count=$((retry_count+1))
-[[ $retry_count -lt $max_retries ]]&&sleep "$retry_delay"
+[[ $retry_count -lt $max_retries ]]&&sleep $((retry_count*3))
 done
-output=$(echo "$output"|sed 's/\x1b\[[0-9;]*m//g')
+output="$clean_output"
 echo "$output"|awk -v rnum="$rnum" '
     {
         if ($1 ~ /^[0-9]+$/) {
@@ -1839,11 +1856,12 @@ rdomain[1]="${pcode[$mode_route_pv]}-ct-v$ipv.ip.zstaticcdn.com"
 rdomain[2]="${pcode[$mode_route_pv]}-cu-v$ipv.ip.zstaticcdn.com"
 rdomain[3]="${pcode[$mode_route_pv]}-cm-v$ipv.ip.zstaticcdn.com"
 fi
-local max_threads=18
+local max_threads=3
 local available_memory=1024
 [[ "$(uname)" != "Darwin" ]]&&available_memory=$(free -m|awk '/Mem:/ {print $7}')
 local max_threads_by_memory=$(echo "$available_memory / 28"|bc)
 ((max_threads_by_memory<max_threads))&&max_threads=$max_threads_by_memory
+((max_threads<1))&&max_threads=1
 local current_threads=0
 local tmpresult=$(for i in $(seq 0 $rmtestnum)
 do
@@ -1854,7 +1872,7 @@ if ((current_threads>=max_threads));then
 wait -n
 ((current_threads--))
 else
-sleep 2
+sleep 1
 fi
 done
 wait)
@@ -1980,14 +1998,18 @@ elif [[ ${rmallasn[$ii]} == *AS9929* ]];then
 rmcn[$ii]="9929"
 elif [[ ${rmallasn[$ii]} == *AS10099* ]];then
 rmcn[$ii]="10099"
+elif [[ ${rmallasn[$ii]} == *AS23764* ]];then
+rmcn[$ii]="CTGGIA"
 elif [[ ${rmallasn[$ii]} == *AS4809* ]];then
 rmcn[$ii]="CN2"
-elif [[ ${rmallasn[$ii]} == *AS9808* ]];then
+elif [[ ${rmallasn[$ii]} == *AS58453* || ${rmallasn[$ii]} == *AS9808* ]];then
 rmcn[$ii]="CMI"
 elif [[ ${rmallasn[$ii]} == *AS4134* ]];then
 rmcn[$ii]="163"
 elif [[ ${rmallasn[$ii]} == *AS4837* ]];then
 rmcn[$ii]="4837"
+elif [[ ${rmallasn[$ii]} =~ AS(4808|140979|17816|136958|17621|17622|17623|4847|4812|58466|56048|56040|56041|24400) ]];then
+rmcn[$ii]="Hidden"
 fi
 esac
 [[ ${rmcn[$ii]} == *GIA ]]&&rmgia=1
