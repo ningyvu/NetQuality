@@ -1,206 +1,75 @@
 <p align="center">
-<img src="https://hits.xykt.de/net.svg?action=view&count_bg=%2379C83D&title_bg=%23555555&title=Runs&edge_flat=false"/> 
-<img src="https://hits.xykt.de/net_github.svg?action=hit&count_bg=%233DC8C0&title_bg=%23555555&title=Visits&edge_flat=false"/> 
-<a href="/LICENSE"><img src="https://img.shields.io/badge/License-AGPL%20v3-blue.svg" alt="license" /></a>  
+<a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL%20v3-blue.svg" alt="license" /></a>
 </p>
 
-## 网络质量体检脚本  -  [Network Quality Check Script (EN)](https://github.com/xykt/NetQuality/blob/main/README_EN.md)
+## 网络质量体检脚本 - [Network Quality Check Script (EN)](README_EN.md)
 
-**支持OS/Platform：Ubuntu | Debian | Linux Mint | Fedora | Red Hat Enterprise Linux (RHEL) | CentOS | Arch Linux | Manjaro | Alpine Linux | AlmaLinux | Rocky Linux | macOS | Anolis OS | Alibaba Cloud Linux | SUSE Linux | openSUSE | Void Linux | Windows (via Docker)**
+本仓库基于 `xykt/NetQuality` 的 **AGPL-3.0** 版本分叉维护（[ningyvu/NetQuality](https://github.com/ningyvu/NetQuality)），主要改动：
+- 国内测速模块替换为 [ningyvu/TcpQuality](https://github.com/ningyvu/TcpQuality) 三网单线程测速节点（支持 IPv4 / IPv6 与实时进度条）。
+- 移除赞助商横幅、第三方报告上传及清屏逻辑。
+- 更新全球 `iperf3` 国际互连节点（纽约切换至 Leaseweb 双栈，南美切换至厄瓜多尔双栈）。
+- 优化 `NextTrace` 回程检测并发与重试逻辑（兼容 `NextTrace v1.7.7`），修复 `AS58453`（CMI）及省网隐跳归类误报 `NoData` 的问题。
 
-- 中英文双语言支持
-- 支持IPv4/IPv6双栈查询
-- 精美排版，直观显示，多终端单屏优化展示，便于截图分享
-- BGP信息、本地策略、接入信息、三网TCP大包延迟、三网回程路由、国内测速、国际互连七大模块
-- 基础数据源自*BGP.TOOLS*及*BGP.HE.NET*数据库
-- 上游及接入信息直观展示
-- 中国大陆地区31个省/市/自治区电信/联通/移动三网回程延迟
-- 基于 TcpQuality 节点的国内单线程测速（Linux，支持 IPv4 和 IPv6）
-- 基于*NextTrace*的三网回程完整路由展示
-- 全球五大洲网速及延迟测试
-- 延迟模式、低数据模式、跳过任意章节，多种测试方式弹性选择
-- Json输出便于大数据分析
+**支持 OS/Platform：Ubuntu | Debian | Linux Mint | Fedora | Red Hat Enterprise Linux (RHEL) | CentOS | Arch Linux | Manjaro | Alpine Linux | AlmaLinux | Rocky Linux | macOS | Anolis OS | Alibaba Cloud Linux | SUSE Linux | openSUSE | Void Linux**
 
-#### 屏幕截图
-|IPv4测试结果|IPv6测试结果|
-| ---------------- | ---------------- |
-|![IPv4](https://github.com/xykt/NetQuality/raw/main/res/v4_cn.png)|![IPv6](https://github.com/xykt/NetQuality/raw/main/res/v6_cn.png)|
-
-|延迟模式测试结果|完整路由模式测试结果|
-| ---------------- | ---------------- |
-|![Ping](https://github.com/xykt/NetQuality/raw/main/res/ping_cn.png)|![Route](https://github.com/xykt/NetQuality/raw/main/res/route_v4.png)|
-
+- 中英文双语言支持，支持 IPv4 / IPv6 双栈查询
+- BGP 信息、本地策略、接入信息、三网 TCP 大包延迟、三网回程路由、国内测速、国际互连七大模块
+- 基础数据源自 *BGP.TOOLS* 及 *BGP.HE.NET* 数据库
+- 中国大陆 31 个省/市/自治区电信/联通/移动三网回程延迟
+- 基于 [TcpQuality](https://github.com/ningyvu/TcpQuality) 节点的国内三网单线程测速
+- 基于 *NextTrace* 的三网回程完整路由展示
+- 全球五大洲双栈网速及延迟测试
+- 支持延迟模式、低数据模式、完整路由模式、跳过任意章节与 JSON 导出
 
 ## 使用方法
 
-### 便捷模式：交互界面
-
-![Net](https://github.com/xykt/ScriptMenu/raw/main/res/Net_CN.png)
-
-##### Bash：
-````bash
-bash <(curl -Ls https://Check.Place) -N
-````
-
-##### Docker：
-- Linux
-````bash
-docker run --rm --net=host -it xykt/check -N && docker rmi xykt/check > /dev/null 2>&1
-````
-
-- Windows (CMD)
-````bash
-docker run --rm --net=host -it xykt/check -N & docker rmi xykt/check > NUL 2>&1
-````
-
-### 高级模式：参数运行
-
-![Help](https://github.com/xykt/NetQuality/raw/main/res/help.png)
-
 ##### 默认双栈检测：
-````bash
-bash <(curl -Ls https://Net.Check.Place)
-````
-
-##### 只检测IPv4结果：
-````bash
-bash <(curl -Ls https://Net.Check.Place) -4
-````
-
-##### 只检测IPv6结果：
-````bash
-bash <(curl -Ls https://Net.Check.Place) -6
-````
-
-##### 延迟模式：
-````bash
-bash <(curl -Ls https://Net.Check.Place) -P
-````
-
-##### 完整路由模式（TCP大包）：
 ```bash
-bash <(curl -Ls https://Net.Check.Place) -R [大陆地区省级行政区名称或中/英文简称]
-```
-缺省状态默认检测北京、上海、广东三地
-```bash
-bash <(curl -Ls https://Net.Check.Place) -R
-```
-指定参数可检测任意大陆省级行政区（以下任选其一）
-```bash
-bash <(curl -Ls https://Net.Check.Place) -R 桂
-bash <(curl -Ls https://Net.Check.Place) -R 广西
-bash <(curl -Ls https://Net.Check.Place) -R 广西壮族自治区
-bash <(curl -Ls https://Net.Check.Place) -R GX
-bash <(curl -Ls https://Net.Check.Place) -R gx
+bash <(curl -sL https://github.com/ningyvu/NetQuality/raw/main/net.sh)
 ```
 
-##### 低数据模式：
-````bash
-bash <(curl -Ls https://Net.Check.Place) -L
-````
+##### 只检测 IPv4 / IPv6：
+```bash
+bash <(curl -sL https://github.com/ningyvu/NetQuality/raw/main/net.sh) -4
+bash <(curl -sL https://github.com/ningyvu/NetQuality/raw/main/net.sh) -6
+```
 
-##### 跳过任意章节：
-````bash
-bash <(curl -Ls https://Net.Check.Place) -S 1234567
-````
+##### 延迟模式 / 低数据模式：
+```bash
+bash <(curl -sL https://github.com/ningyvu/NetQuality/raw/main/net.sh) -P
+bash <(curl -sL https://github.com/ningyvu/NetQuality/raw/main/net.sh) -L
+```
 
-##### 中英文双语支持：
-````bash
-bash <(curl -Ls https://Net.Check.Place) -l cn|en
-````
+##### 完整路由模式（TCP 大包，默认北京/上海/广东，也可指定任意省份）：
+```bash
+bash <(curl -sL https://github.com/ningyvu/NetQuality/raw/main/net.sh) -R
+bash <(curl -sL https://github.com/ningyvu/NetQuality/raw/main/net.sh) -R 广西
+bash <(curl -sL https://github.com/ningyvu/NetQuality/raw/main/net.sh) -R GX
+```
 
-##### JSON输出（[输出示例](https://github.com/xykt/NetQuality/blob/main/res/output.json)）：
-````bash
-bash <(curl -Ls https://Net.Check.Place) -j
-````
+##### 跳过任意章节 / 切换语言：
+```bash
+bash <(curl -sL https://github.com/ningyvu/NetQuality/raw/main/net.sh) -S 1234567
+bash <(curl -sL https://github.com/ningyvu/NetQuality/raw/main/net.sh) -l cn|en
+```
 
-##### 输出报告ANSI/JSON/纯文本至文件：
-````bash
-bash <(curl -Ls https://Net.Check.Place) -o /path/to/file.ansi
-bash <(curl -Ls https://Net.Check.Place) -o /path/to/file.json
-bash <(curl -Ls https://Net.Check.Place) -o /path/to/file.txtoranyother
-````
+##### JSON 输出（[输出示例](res/output.json)）与导出报告文件：
+```bash
+bash <(curl -sL https://github.com/ningyvu/NetQuality/raw/main/net.sh) -j
+bash <(curl -sL https://github.com/ningyvu/NetQuality/raw/main/net.sh) -o /path/to/file.ansi
+bash <(curl -sL https://github.com/ningyvu/NetQuality/raw/main/net.sh) -o /path/to/file.json
+bash <(curl -sL https://github.com/ningyvu/NetQuality/raw/main/net.sh) -o /path/to/file.txt
+```
 
-##### 跳过检测系统及安装依赖：
-````bash
-bash <(curl -Ls https://Net.Check.Place) -n
-````
+##### 其他常用参数：
+- `-n`：跳过系统检测及依赖安装
+- `-y`：自动安装依赖
+- `-f`：报告展示完整 IP 地址
+- `-h`：查看完整帮助信息
 
-##### 自动安装依赖：
-````bash
-bash <(curl -Ls https://Net.Check.Place) -y
-````
+## 致谢与协议
 
-##### 报告展示完整IP地址：
-````bash
-bash <(curl -Ls https://Net.Check.Place) -f
-````
-
-##### 隐私模式——禁用在线报告生成功能：
-````bash
-bash <(curl -Ls https://Net.Check.Place) -p
-````
-
-##### Docker（支持运行参数，须在```&```前插入）：
-- Linux
-````bash
-docker run --rm --net=host -it xykt/netquality && docker rmi xykt/netquality > /dev/null 2>&1
-````
-
-- Windows (CMD)
-````cmd
-docker run --rm --net=host -it xykt/netquality & docker rmi xykt/netquality > NUL 2>&1
-````
-
-## 脚本更新
-
-2026/01/15 17:50 修复不规范JSON
-
-2025/08/03 00:00 增加Docker运行方式
-
-2025/08/01 15:15 增加-p隐私模式，禁用在线报告生成功能
-
-2025/07/30 16:50 将所有HTTP请求替换为HTTPS以提升脚本安全性
-
-2025/05/11 14:00 增加报告svg图片分享链接，修复一些排版问题
-
-2025/04/23 18:00 增加-o输出报告ANSI/JSON/纯文本至文件，修复三网回程线路测试偶发卡死问题
-
-2025/04/21 22:15 更新：完整路由模式，折叠重复的路由信息
-
-2025/04/21 00:00 修复macOS兼容性问题，提升脚本鲁棒性
-
-2025/04/20 21:00 修复大陆IP无法正常获取脚本资源的问题
-
-2025/03/28 00:50 增加-R完整路由模式，增加低数据模式的国际互连延迟测试，修复bugs
-
-2025/03/13 22:40 增加-n参数，跳过OS检测及安装依赖
-
-2025/03/12 17:00 脚本发布
-
-## 脚本贡献
-
-**Acknowledgments:**
-
-- 感谢NextTrace项目组（[官网](https://www.nxtrace.org/)，[GitHub](https://github.com/nxtrace/NTrace-core)）提供稳定可靠的三网回程路由测试工具，本项目第五部分所涉及IP地理位置及线路标注数据由NextTrace官方API提供。
-
-- 感谢[SPEETNET.net](https://www.speedtest.net/)，[Speedtest® CLI](https://www.speedtest.net/apps/cli)是目前大陆地区唯一可用的命令行三网测速工具
-
-- 感谢[GlobalSign@Nodeseek](https://www.nodeseek.com/space/5813#/general)提供稳定可靠的三网测试地址，你的付出为脚本最重要的功能之一奠定了坚实基础
-
-- 感谢[福尔摩斯@Nodeseek](https://www.nodeseek.com/space/13352#/general)，你在功能及美工方面为脚本提供了诸多宝贵建议
-
-- 感谢[酒神@Nodeseek](https://www.nodeseek.com/space/9#/general)，你为脚本提供了技术支持及宝贵建议
-
-- 感谢Si，你为脚本的功能及排版提供了重要建议参考
-
-- 感谢Kakan，你为脚本提供了宝贵的参考意见
-
-
-**Stars History:**
-
-![Stargazers over time](https://star.xykt.de/xykt/NetQuality.svg?width=1024&height=400&maxRequestPages=20&xTicks=9&yTicks=6&showTitle=false&samplePointRadius=4&lineColor=steelblue&samplePointColor=steelblue&fillColor=steelblue)
-
-**Daily Runs History:**
-
-![daily_runs_history](https://hits.xykt.de/history/net.svg?days=46&chartType=bar&title=%E7%BD%91%E7%BB%9C%E8%B4%A8%E9%87%8F%E4%BD%93%E6%A3%80%E8%84%9A%E6%9C%AC%E6%AF%8F%E6%97%A5%E8%BF%90%E8%A1%8C%E9%87%8F%E7%BB%9F%E8%AE%A1&width=1024&height=400&color=steelblue)
+- 本项目遵循 **AGPL-3.0** 协议开源，源自 [xykt/NetQuality](https://github.com/xykt/NetQuality)（AGPL-3.0 版本）。
+- 感谢 [NextTrace](https://github.com/nxtrace/NTrace-core) 项目组提供的三网回程路由追踪工具与 API。
+- 感谢 [TcpQuality](https://github.com/ningyvu/TcpQuality) 提供的国内三网单线程测速节点。
+- 感谢 [GlobalSign@Nodeseek](https://www.nodeseek.com/space/5813#/general)、[福尔摩斯@Nodeseek](https://www.nodeseek.com/space/13352#/general)、[酒神@Nodeseek](https://www.nodeseek.com/space/9#/general) 等社区贡献者对原版脚本的支持与建议。
