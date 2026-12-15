@@ -1244,17 +1244,21 @@ local rmode="$2"
 local rnum="$3"
 local ipv="$4"
 local response
-local max_retries=5
+local max_retries=4
 local retry_count=0
 while [[ $retry_count -lt $max_retries ]];do
-local psize_args=(--psize 1400)
-((retry_count>=2))&&psize_args=()
-response=$(timeout -s SIGKILL 40 nexttrace -p 80 -q 4 -"$ipv" --"$rmode" --raw "${psize_args[@]}" "$domain" 2>&1)
-if [[ $response != *"please try again later"* && $response != *"rate limit"* && $response != *"Quota"* ]]&&grep -qE '^[0-9]+\|[^*|]+\|' <<<"$response";then
+local extra_args=(--psize 1400)
+if ((retry_count==2));then
+extra_args=()
+elif ((retry_count>=3));then
+extra_args=(-d IP.SB)
+fi
+response=$(timeout -s SIGKILL 40 nexttrace -p 80 -q 4 -"$ipv" --"$rmode" --raw "${extra_args[@]}" "$domain" 2>/dev/null)
+if [[ $response != *"please try again later"* && $response != *"rate limit"* && $response != *"Quota"* && $response != *"API Server Error"* && $response != *"网络故障"* ]]&&grep -qE '^[0-9]+\|[^*|]+\|[^|]*\|[^|]*\|[0-9]+\|' <<<"$response";then
 break
 fi
 retry_count=$((retry_count+1))
-[[ $retry_count -lt $max_retries ]]&&sleep $((retry_count*3))
+[[ $retry_count -lt $max_retries ]]&&sleep $((retry_count*2))
 done
 declare -A ips asns regions orgs
 local max_hop=0
@@ -1268,15 +1272,17 @@ continue
 fi
 IFS='|' read -r -a elements <<<"$line"
 local hop="${elements[0]}"
+[[ $hop =~ ^[0-9]+$ ]]||continue
 local ip="${elements[1]}"
 local asn="${elements[4]}"
+[[ $asn =~ ^[0-9]+$ ]]||asn=""
 local region="${elements[5]}"
-[[ ${elements[6]} == "香港" || ${elements[6]} == "澳门" || ${elements[6]} == "台湾" ]]&&region="${elements[6]}"
+[[ ${elements[6]} == "香港" || ${elements[6]} == "澳门" || ${elements[6]} == "台湾" || ${elements[6]} == "Hong Kong" || ${elements[6]} == "Macau" || ${elements[6]} == "Macao" || ${elements[6]} == "Taiwan" ]]&&region="${elements[6]}"
 local org="${elements[9]}"
 [[ -n ${ips[$hop]} ]]&&continue
 [[ $ip == 59.43.* ]]&&asn="4809"
 [[ $org == *CTGNet* ]]&&asn="23764"
-[[ $cn_hop == 0 && $region == *中国* ]]&&cn_hop=$hop
+[[ $cn_hop == 0 && ($region == *中国* || $region == *China*) && $region != *香港* && $region != *澳门* && $region != *台湾* && $region != *"Hong Kong"* && $region != *Macau* && $region != *Macao* && $region != *Taiwan* ]]&&cn_hop=$hop
 [[ -n $asn ]]&&all_asn="${all_asn}AS$asn "
 ips["$hop"]="$ip"
 asns["$hop"]="$asn"
@@ -1575,8 +1581,12 @@ read -r index rww_value rcn_value <<<"$line"
 rww["$index"]="$rww_value"
 rcn["$index"]="$rcn_value"
 [[ ${rcn["$index"]} == "CN2GT" && $rgia -eq 1 ]]&&rcn["$index"]="CN2GIA"
-printf -v spaceww "%$((8-${#rww_value}))s" ""
-printf -v spacecn "%$((6-${#rcn_value}))s" ""
+local padww=$((8-${#rww_value}))
+((padww<0))&&padww=0
+local padcn=$((6-${#rcn_value}))
+((padcn<0))&&padcn=0
+printf -v spaceww "%${padww}s" ""
+printf -v spacecn "%${padcn}s" ""
 case "$rww_value" in
 "Hidden")colorww="$Back_Red$Font_White$Font_U$Font_B";;
 "NoData")colorww="$Back_Yellow$Font_White$Font_U$Font_B";;
@@ -1736,7 +1746,7 @@ IFS=' ' read -ra parts <<<"$input"
 local discard_patterns=("*" "中国" "电信" "联通" "移动")
 local suffixes=("省" "市" "县" "维吾尔自治区" "回族自治区" "壮族自治区" "自治区" "特别行政区")
 for part in "${parts[@]}";do
-if [[ -z $part || $part =~ ^[[:punct:]]+$ || $part == *"."* || $part == *"RFC"* || $part == *"rfc"* || $part == *"Private"* || $part == *"Local"* || $part == *"DOD"* || $part == *"Anycast"* || $part == *"ASAPI"* || $part == *"网络故障"* ]];then
+if [[ -z $part || $part =~ ^[[:punct:]]+$ || $part =~ ^[0-9]{2}:[0-9]{2}:[0-9]{2}$ || $part == *"."* || $part == *"RFC"* || $part == *"rfc"* || $part == *"Private"* || $part == *"Local"* || $part == *"DOD"* || $part == *"Anycast"* || $part == *"ASAPI"* || $part == *"API"* || $part == *"Server"* || $part == *"Error"* || $part == *"网络故障"* ]];then
 continue
 fi
 for pattern in "${discard_patterns[@]}";do
@@ -1765,33 +1775,39 @@ case "$rmode" in
 esac
 local output
 local clean_output
-local max_retries=5
+local max_retries=4
 local retry_count=0
 while [[ $retry_count -lt $max_retries ]];do
-local psize_args=(--psize 1400)
-((retry_count>=2))&&psize_args=()
-output=$(timeout -s SIGKILL 40 nexttrace -p 80 -q 4 -"$ipv" "$tmode" "${psize_args[@]}" "$domain" 2>&1)
+local extra_args=(--psize 1400)
+if ((retry_count==2));then
+extra_args=()
+elif ((retry_count>=3));then
+extra_args=(-d IP.SB)
+fi
+output=$(timeout -s SIGKILL 40 nexttrace -p 80 -q 4 -"$ipv" "$tmode" "${extra_args[@]}" "$domain" 2>/dev/null)
 clean_output=$(echo "$output"|sed 's/\x1b\[[0-9;]*m//g')
-if [[ $clean_output != *"please try again later"* && $clean_output != *"rate limit"* && $clean_output != *"Quota"* ]]&&grep -qE '^[[:space:]]*[0-9]+[[:space:]]+[0-9a-fA-F.:]+[[:space:]]' <<<"$clean_output";then
+if [[ $clean_output != *"please try again later"* && $clean_output != *"rate limit"* && $clean_output != *"Quota"* && $clean_output != *"API Server Error"* && $clean_output != *"网络故障"* ]]&&grep -qE '^[[:space:]]*[0-9]+[[:space:]]+[0-9a-fA-F.:]+[[:space:]].*AS[0-9]+' <<<"$clean_output";then
 break
 fi
 retry_count=$((retry_count+1))
-[[ $retry_count -lt $max_retries ]]&&sleep $((retry_count*3))
+[[ $retry_count -lt $max_retries ]]&&sleep $((retry_count*2))
 done
 output="$clean_output"
 echo "$output"|awk -v rnum="$rnum" '
+    /hops max|traceroute to/ { started = 1; next }
     {
+        if (!started) next
         if ($1 ~ /^[0-9]+$/) {
             hop = $1
             ip = $2
-            if (ip != "*") {
+            if (ip != "*" && ip ~ /^[0-9a-fA-F.:]+$/) {
                 as = ""
                 bracket = ""
                 desc = ""
                 ms = ""
                 # Extract AS information
                 for (i = 3; i <= NF; i++) {
-                    if ($i ~ /^AS[0-9]+/) {
+                    if ($i ~ /^AS[0-9]+$/) {
                         as = $i
                     } else if ($i ~ /^\[.*\]$/) {
                         bracket = $i
@@ -1893,7 +1909,7 @@ rmresu["$i1${i2}5"]="${fields[7]}"
 rmresu["$i1${i2}6"]=$(extract_region "${rmresu[$i1${i2}5]}")
 [[ ${rmresu["$i1${i2}2"]} == 59.43.* ]]&&rmresu["$i1${i2}3"]="AS4809"
 [[ ${rmresu["$i1${i2}5"]} == *CTGNet* ]]&&rmresu["$i1${i2}3"]="AS23764"
-if [[ -z ${rmcnhop["$i1"]} ]]&&[[ ${rmresu["$i1${i2}5"]} == *中国* ]]&&[[ ${rmresu["$i1${i2}5"]} != *香港* ]]&&[[ ${rmresu["$i1${i2}5"]} != *澳门* ]]&&[[ ${rmresu["$i1${i2}5"]} != *台湾* ]];then
+if [[ -z ${rmcnhop["$i1"]} ]]&&[[ ${rmresu["$i1${i2}5"]} == *中国* || ${rmresu["$i1${i2}5"]} == *China* ]]&&[[ ${rmresu["$i1${i2}5"]} != *香港* && ${rmresu["$i1${i2}5"]} != *澳门* && ${rmresu["$i1${i2}5"]} != *台湾* && ${rmresu["$i1${i2}5"]} != *"Hong Kong"* && ${rmresu["$i1${i2}5"]} != *Macau* && ${rmresu["$i1${i2}5"]} != *Macao* && ${rmresu["$i1${i2}5"]} != *Taiwan* ]];then
 rmcnhop["$i1"]="$i2"
 fi
 if [[ -n ${rmresu[$i1${i2}6]} ]];then
