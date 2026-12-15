@@ -1818,14 +1818,14 @@ local geo_json
 geo_json=$(awk -F'|' '{print $3}' <<<"$raw_hops" | trace_geo_lookup)
 jq -Rr --arg rnum "$rnum" --argjson g "$geo_json" '
     select(length > 0) | split("|") as $p | ($g[$p[2]] // {}) as $e |
-    (if ($e.asn // "") != "" then "AS" + $e.asn else "" end) as $as |
+    (if ($e.asn // "") != "" then "AS" + $e.asn else "" end) as $asn_str |
     ($e.tag // "") as $tag |
     ($e.desc // "") as $base_desc |
     ($p[3] // "") as $rdns |
     (if $base_desc != "" and $rdns != "" then $base_desc + " " + $rdns
      elif $base_desc != "" then $base_desc
      else $rdns end) as $desc |
-    "|\($rnum)|\($p[0])|\($p[1])|\($p[2])|\($as)|\($tag)|\($desc)|"
+    "|\($rnum)|\($p[0])|\($p[1])|\($p[2])|\($asn_str)|\($tag)|\($desc)|"
 ' <<<"$raw_hops"
 }
 get_route_mode(){
