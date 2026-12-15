@@ -1238,40 +1238,25 @@ fi
 done
 ((count%resu_per_line!=0))&&echo
 }
-trace_geo_lookup(){
-local lang="${YY:-cn}"
-local payload
-payload=$(jq -Rn --arg lang "$lang" '{lang:$lang, ips: ([inputs | select(length > 0)] | unique)}') || { echo '{}'; return; }
-[[ $(jq '.ips | length' <<<"$payload" 2>/dev/null) -gt 0 ]] || { echo '{}'; return; }
-curl $CurlARG -fsS --max-time 10 -H "Content-Type: application/json" -d "$payload" "https://nodequality.org/api/v1/trace-geo" 2>/dev/null || echo '{}'
-}
 nexttrace_test(){
 local domain="$1"
 local rmode="$2"
 local rnum="$3"
 local ipv="$4"
 local response=""
-local use_local=0
-local max_retries=2
+local max_retries=3
 local retry_count=0
 while [[ $retry_count -lt $max_retries ]];do
 local extra_args=(--psize 1400)
-((retry_count>=1))&&extra_args=()
+((retry_count>=2))&&extra_args=()
 response=$(timeout -s SIGKILL 30 nexttrace -p 80 -q 3 -"$ipv" --"$rmode" --raw "${extra_args[@]}" "$domain" 2>/dev/null)
 if [[ $response != *"please try again later"* && $response != *"rate limit"* && $response != *"Quota"* && $response != *"API Server Error"* && $response != *"网络故障"* ]]&&grep -qE '^[0-9]+\|[0-9a-fA-F.:]+\|[^|]*\|[^|]*\|[0-9]+\|' <<<"$response";then
 break
 fi
 response=""
 retry_count=$((retry_count+1))
-[[ $retry_count -lt $max_retries ]]&&sleep 2
+[[ $retry_count -lt $max_retries ]]&&sleep $((retry_count*2))
 done
-if [[ -z $response ]];then
-use_local=1
-response=$(timeout -s SIGKILL 30 nexttrace -d disable-geoip -p 80 -q 3 -"$ipv" --"$rmode" --raw --psize 1400 "$domain" 2>/dev/null)
-if ! grep -qE '^[0-9]+\|[0-9a-fA-F.:]+\|' <<<"$response";then
-response=$(timeout -s SIGKILL 30 nexttrace -d disable-geoip -p 80 -q 3 -"$ipv" --"$rmode" --raw "$domain" 2>/dev/null)
-fi
-fi
 declare -A ips asns regions orgs
 local max_hop=0
 local cn_hop=0
@@ -1279,38 +1264,6 @@ local all_asn=""
 local has_202_97=0
 local tresucn=""
 local tresuww="NoData"
-if [[ $use_local -eq 1 ]];then
-local raw_hops
-raw_hops=$(awk -F'|' '
-    $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9a-fA-F.:]+$/ && !seen[$1] {
-        seen[$1] = 1
-        printf "%s|%s\n", $1, $2
-    }' <<<"$response")
-local geo_json
-geo_json=$(awk -F'|' '{print $2}' <<<"$raw_hops" | trace_geo_lookup)
-while IFS='|' read -r hop ip asn country region org;do
-[[ $hop =~ ^[0-9]+$ ]]||continue
-[[ $asn =~ ^[0-9]+$ ]]||asn=""
-local loc="$country"
-[[ $region == "香港" || $region == "澳门" || $region == "台湾" || $region == "Hong Kong" || $region == "Macau" || $region == "Macao" || $region == "Taiwan" ]]&&loc="$region"
-[[ -n ${ips[$hop]} ]]&&continue
-[[ $ip == 59.43.* ]]&&asn="4809"
-[[ $ip == 202.97.* ]]&&has_202_97=1
-[[ $org == *CTGNet* ]]&&asn="23764"
-[[ $cn_hop == 0 && ($loc == *中国* || $loc == *China*) && $loc != *香港* && $loc != *澳门* && $loc != *台湾* && $loc != *"Hong Kong"* && $loc != *Macau* && $loc != *Macao* && $loc != *Taiwan* ]]&&cn_hop=$hop
-[[ -n $asn ]]&&all_asn="${all_asn}AS$asn "
-ips["$hop"]="$ip"
-asns["$hop"]="$asn"
-regions["$hop"]="$loc"
-orgs["$hop"]="$org"
-if ((hop>max_hop));then
-max_hop="$hop"
-fi
-done < <(jq -Rr --argjson g "$geo_json" '
-    select(length > 0) | split("|") as $p | ($g[$p[1]] // {}) as $e |
-    "\($p[0])|\($p[1])|\($e.asn // "")|\($e.country // "")|\($e.region // "")|\($e.org // "")"
-' <<<"$raw_hops")
-else
 while IFS= read -r line;do
 [[ $line != *"|"* ]]&&continue
 IFS='|' read -r -a elements <<<"$line"
@@ -1337,7 +1290,6 @@ if ((hop>max_hop));then
 max_hop="$hop"
 fi
 done <<<"$response"
-fi
 [[ $cn_hop == 0 || $cn_hop == $max_hop ]]&&tresucn="Hidden"
 [[ ${asns[$cn_hop]} == "17676" ]]&&cn_hop=$((cn_hop+1))
 case "${asns[$cn_hop]}" in
@@ -1832,11 +1784,11 @@ case "$rmode" in
 esac
 local output=""
 local clean_output=""
-local max_retries=2
+local max_retries=3
 local retry_count=0
 while [[ $retry_count -lt $max_retries ]];do
 local extra_args=(--psize 1400)
-((retry_count>=1))&&extra_args=()
+((retry_count>=2))&&extra_args=()
 output=$(timeout -s SIGKILL 30 nexttrace -p 80 -q 3 -"$ipv" "$tmode" "${extra_args[@]}" "$domain" 2>/dev/null)
 clean_output=$(echo "$output"|sed 's/\x1b\[[0-9;]*m//g')
 if [[ $clean_output != *"please try again later"* && $clean_output != *"rate limit"* && $clean_output != *"Quota"* && $clean_output != *"API Server Error"* && $clean_output != *"网络故障"* ]]&&grep -qE '^[[:space:]]*[0-9]+[[:space:]]+[0-9a-fA-F.:]+[[:space:]].*AS[0-9]+' <<<"$clean_output";then
@@ -1875,47 +1827,9 @@ echo "$clean_output"|awk -v rnum="$rnum" '
 return 0
 fi
 retry_count=$((retry_count+1))
-[[ $retry_count -lt $max_retries ]]&&sleep 2
+[[ $retry_count -lt $max_retries ]]&&sleep $((retry_count*2))
 done
-output=$(timeout -s SIGKILL 30 nexttrace -d disable-geoip -p 80 -q 3 -"$ipv" "$tmode" --raw --psize 1400 "$domain" 2>/dev/null)
-if ! grep -qE '^[0-9]+\|[0-9a-fA-F.:]+\|' <<<"$output";then
-output=$(timeout -s SIGKILL 30 nexttrace -d disable-geoip -p 80 -q 3 -"$ipv" "$tmode" --raw "$domain" 2>/dev/null)
-fi
-local raw_hops
-raw_hops=$(awk -F'|' '
-    $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9a-fA-F.:]+$/ {
-        h = $1
-        if (!(h in hop_ip)) {
-            hop_ip[h] = $2
-            hop_rdns[h] = $3
-            hop_ms[h] = $4
-            order[++n] = h
-        } else {
-            if (hop_rdns[h] == "" && $3 != "") hop_rdns[h] = $3
-            if (hop_ms[h] == "" && $4 != "") hop_ms[h] = $4
-        }
-    }
-    END {
-        for (i = 1; i <= n; i++) {
-            h = order[i]
-            ms = (hop_ms[h] != "" ? hop_ms[h] "ms" : "")
-            printf "%s|%s|%s|%s\n", h, ms, hop_ip[h], hop_rdns[h]
-        }
-    }' <<<"$output")
-[[ -z $raw_hops ]]&&return
-local geo_json
-geo_json=$(awk -F'|' '{print $3}' <<<"$raw_hops" | trace_geo_lookup)
-jq -Rr --arg rnum "$rnum" --argjson g "$geo_json" '
-    select(length > 0) | split("|") as $p | ($g[$p[2]] // {}) as $e |
-    (if ($e.asn // "") != "" then "AS" + $e.asn else "" end) as $asn_str |
-    ($e.tag // "") as $tag |
-    ($e.desc // "") as $base_desc |
-    ($p[3] // "") as $rdns |
-    (if $base_desc != "" and $rdns != "" then $base_desc + " " + $rdns
-     elif $base_desc != "" then $base_desc
-     else $rdns end) as $desc |
-    "|\($rnum)|\($p[0])|\($p[1])|\($p[2])|\($asn_str)|\($tag)|\($desc)|"
-' <<<"$raw_hops"
+return 0
 }
 get_route_mode(){
 ibar_step=19
