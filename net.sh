@@ -237,7 +237,7 @@ sconn[upstreams]="Upstreams Counts: "
 sconn[peers]="Peers Counts: "
 sdelay[title]="4. China Mainland TCP Delay (${Font_I}CT|CU|CM Step=80ms$Font_Suffix)      "
 sdelay[pingmode]="$(printf '%8s'|tr ' ' '*')China Telecom$(printf '%13s'|tr ' ' '*')China Unicom$(printf '%14s'|tr ' ' '*')China Mobile$(printf '%8s'|tr ' ' '*')"
-sroute[title]="5. Route to China Mainland (Local GeoIP)"
+sroute[title]="5. Route to China Mainland (NextTrace)"
 sroute[ct]="CTel"
 sroute[cu]="CUni"
 sroute[cm]="CMob"
@@ -335,7 +335,7 @@ sconn[upstreams]="上游数量："
 sconn[peers]="对等互联数量："
 sdelay[title]="四、三网TCP大包延迟（$Font_I依次为电信|联通|移动 Step=80ms$Font_Suffix） "
 sdelay[pingmode]="$(printf '%12s'|tr ' ' '*')电 信$(printf '%21s'|tr ' ' '*')联 通$(printf '%21s'|tr ' ' '*')移 动$(printf '%11s'|tr ' ' '*')"
-sroute[title]="五、三网回程路由（${Font_I}本地 GeoIP 库$Font_Suffix）"
+sroute[title]="五、三网回程路由（${Font_I}NextTrace$Font_Suffix）"
 sroute[ct]="电信"
 sroute[cu]="联通"
 sroute[cm]="移动"
@@ -1250,19 +1250,36 @@ local domain="$1"
 local rmode="$2"
 local rnum="$3"
 local ipv="$4"
-local response
+local response=""
+local use_local=0
 local max_retries=2
 local retry_count=0
 while [[ $retry_count -lt $max_retries ]];do
 local extra_args=(--psize 1400)
 ((retry_count>=1))&&extra_args=()
-response=$(timeout -s SIGKILL 30 nexttrace -d disable-geoip -p 80 -q 3 -"$ipv" --"$rmode" --raw "${extra_args[@]}" "$domain" 2>/dev/null)
-if grep -qE '^[0-9]+\|[0-9a-fA-F.:]+\|' <<<"$response";then
+response=$(timeout -s SIGKILL 30 nexttrace -p 80 -q 3 -"$ipv" --"$rmode" --raw "${extra_args[@]}" "$domain" 2>/dev/null)
+if [[ $response != *"please try again later"* && $response != *"rate limit"* && $response != *"Quota"* && $response != *"API Server Error"* && $response != *"网络故障"* ]]&&grep -qE '^[0-9]+\|[0-9a-fA-F.:]+\|[^|]*\|[^|]*\|[0-9]+\|' <<<"$response";then
 break
 fi
+response=""
 retry_count=$((retry_count+1))
-[[ $retry_count -lt $max_retries ]]&&sleep 1
+[[ $retry_count -lt $max_retries ]]&&sleep 2
 done
+if [[ -z $response ]];then
+use_local=1
+response=$(timeout -s SIGKILL 30 nexttrace -d disable-geoip -p 80 -q 3 -"$ipv" --"$rmode" --raw --psize 1400 "$domain" 2>/dev/null)
+if ! grep -qE '^[0-9]+\|[0-9a-fA-F.:]+\|' <<<"$response";then
+response=$(timeout -s SIGKILL 30 nexttrace -d disable-geoip -p 80 -q 3 -"$ipv" --"$rmode" --raw "$domain" 2>/dev/null)
+fi
+fi
+declare -A ips asns regions orgs
+local max_hop=0
+local cn_hop=0
+local all_asn=""
+local has_202_97=0
+local tresucn=""
+local tresuww="NoData"
+if [[ $use_local -eq 1 ]];then
 local raw_hops
 raw_hops=$(awk -F'|' '
     $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9a-fA-F.:]+$/ && !seen[$1] {
@@ -1271,12 +1288,6 @@ raw_hops=$(awk -F'|' '
     }' <<<"$response")
 local geo_json
 geo_json=$(awk -F'|' '{print $2}' <<<"$raw_hops" | trace_geo_lookup)
-declare -A ips asns regions orgs
-local max_hop=0
-local cn_hop=0
-local all_asn=""
-local tresucn=""
-local tresuww="NoData"
 while IFS='|' read -r hop ip asn country region org;do
 [[ $hop =~ ^[0-9]+$ ]]||continue
 [[ $asn =~ ^[0-9]+$ ]]||asn=""
@@ -1284,6 +1295,7 @@ local loc="$country"
 [[ $region == "香港" || $region == "澳门" || $region == "台湾" || $region == "Hong Kong" || $region == "Macau" || $region == "Macao" || $region == "Taiwan" ]]&&loc="$region"
 [[ -n ${ips[$hop]} ]]&&continue
 [[ $ip == 59.43.* ]]&&asn="4809"
+[[ $ip == 202.97.* ]]&&has_202_97=1
 [[ $org == *CTGNet* ]]&&asn="23764"
 [[ $cn_hop == 0 && ($loc == *中国* || $loc == *China*) && $loc != *香港* && $loc != *澳门* && $loc != *台湾* && $loc != *"Hong Kong"* && $loc != *Macau* && $loc != *Macao* && $loc != *Taiwan* ]]&&cn_hop=$hop
 [[ -n $asn ]]&&all_asn="${all_asn}AS$asn "
@@ -1298,10 +1310,49 @@ done < <(jq -Rr --argjson g "$geo_json" '
     select(length > 0) | split("|") as $p | ($g[$p[1]] // {}) as $e |
     "\($p[0])|\($p[1])|\($e.asn // "")|\($e.country // "")|\($e.region // "")|\($e.org // "")"
 ' <<<"$raw_hops")
+else
+while IFS= read -r line;do
+[[ $line != *"|"* ]]&&continue
+IFS='|' read -r -a elements <<<"$line"
+local hop="${elements[0]}"
+[[ $hop =~ ^[0-9]+$ ]]||continue
+local ip="${elements[1]}"
+[[ $ip =~ ^[0-9a-fA-F.:]+$ ]]||continue
+local asn="${elements[4]}"
+[[ $asn =~ ^[0-9]+$ ]]||asn=""
+local region="${elements[5]}"
+[[ ${elements[6]} == "香港" || ${elements[6]} == "澳门" || ${elements[6]} == "台湾" || ${elements[6]} == "Hong Kong" || ${elements[6]} == "Macau" || ${elements[6]} == "Macao" || ${elements[6]} == "Taiwan" ]]&&region="${elements[6]}"
+local org="${elements[9]}"
+[[ -n ${ips[$hop]} ]]&&continue
+[[ $ip == 59.43.* ]]&&asn="4809"
+[[ $ip == 202.97.* ]]&&has_202_97=1
+[[ $org == *CTGNet* ]]&&asn="23764"
+[[ $cn_hop == 0 && ($region == *中国* || $region == *China*) && $region != *香港* && $region != *澳门* && $region != *台湾* && $region != *"Hong Kong"* && $region != *Macau* && $region != *Macao* && $region != *Taiwan* ]]&&cn_hop=$hop
+[[ -n $asn ]]&&all_asn="${all_asn}AS$asn "
+ips["$hop"]="$ip"
+asns["$hop"]="$asn"
+regions["$hop"]="$region"
+orgs["$hop"]="$org"
+if ((hop>max_hop));then
+max_hop="$hop"
+fi
+done <<<"$response"
+fi
 [[ $cn_hop == 0 || $cn_hop == $max_hop ]]&&tresucn="Hidden"
 [[ ${asns[$cn_hop]} == "17676" ]]&&cn_hop=$((cn_hop+1))
 case "${asns[$cn_hop]}" in
 "4134")tresucn="163"
+if [[ $all_asn == *AS23764* && $has_202_97 -eq 0 ]];then
+tresucn="CTGGIA"
+elif [[ $all_asn == *AS4809* && $has_202_97 -eq 0 ]];then
+tresucn="CN2GIA"
+elif [[ $all_asn == *AS4809* || $all_asn == *AS23764* ]];then
+tresucn="CN2GT"
+elif [[ $all_asn == *AS9929* ]];then
+tresucn="9929"
+elif [[ $all_asn == *AS58807* ]];then
+tresucn="CMIN2"
+fi
 ;;
 "4837")tresucn="4837"
 if ((cn_hop>1));then
@@ -1551,7 +1602,7 @@ rdomain[6]="sh-cm-v$ipv.ip.zstaticcdn.com"
 rdomain[7]="gd-ct-v$ipv.ip.zstaticcdn.com"
 rdomain[8]="gd-cu-v$ipv.ip.zstaticcdn.com"
 rdomain[9]="gd-cm-v$ipv.ip.zstaticcdn.com"
-local max_threads=6
+local max_threads=4
 local available_memory=1024
 [[ "$(uname)" != "Darwin" ]]&&available_memory=$(free -m|awk '/Mem:/ {print $7}')
 local max_threads_by_memory=$(echo "$available_memory / 28"|bc)
@@ -1572,7 +1623,7 @@ if ((current_threads>=max_threads));then
 wait -n
 ((current_threads--))
 else
-sleep 0.3
+sleep 1
 fi
 done
 wait)
@@ -1779,19 +1830,57 @@ case "$rmode" in
 1)tmode="--tcp";;
 2)tmode="--udp"
 esac
-local output
+local output=""
+local clean_output=""
 local max_retries=2
 local retry_count=0
 while [[ $retry_count -lt $max_retries ]];do
 local extra_args=(--psize 1400)
 ((retry_count>=1))&&extra_args=()
-output=$(timeout -s SIGKILL 30 nexttrace -d disable-geoip -p 80 -q 3 -"$ipv" "$tmode" --raw "${extra_args[@]}" "$domain" 2>/dev/null)
-if grep -qE '^[0-9]+\|[0-9a-fA-F.:]+\|' <<<"$output";then
-break
+output=$(timeout -s SIGKILL 30 nexttrace -p 80 -q 3 -"$ipv" "$tmode" "${extra_args[@]}" "$domain" 2>/dev/null)
+clean_output=$(echo "$output"|sed 's/\x1b\[[0-9;]*m//g')
+if [[ $clean_output != *"please try again later"* && $clean_output != *"rate limit"* && $clean_output != *"Quota"* && $clean_output != *"API Server Error"* && $clean_output != *"网络故障"* ]]&&grep -qE '^[[:space:]]*[0-9]+[[:space:]]+[0-9a-fA-F.:]+[[:space:]].*AS[0-9]+' <<<"$clean_output";then
+echo "$clean_output"|awk -v rnum="$rnum" '
+    /hops max|traceroute to/ { started = 1; next }
+    {
+        if (!started) next
+        if ($1 ~ /^[0-9]+$/) {
+            hop = $1
+            ip = $2
+            if (ip != "*" && ip ~ /^[0-9a-fA-F.:]+$/) {
+                as = ""
+                bracket = ""
+                desc = ""
+                ms = ""
+                for (i = 3; i <= NF; i++) {
+                    if ($i ~ /^AS[0-9]+$/) {
+                        as = $i
+                    } else if ($i ~ /^\[.*\]$/) {
+                        bracket = $i
+                    } else {
+                        desc = desc " " $i
+                    }
+                }
+                sub(/^ /, "", desc)
+                getline next_line
+                if (next_line ~ /[0-9]+\.[0-9]+ ms/) {
+                    match(next_line, /[0-9]+\.[0-9]+ ms/)
+                    ms = substr(next_line, RSTART, RLENGTH)
+                    gsub(/ /, "", ms)
+                }
+                printf "|%s|%s|%s|%s|%s|%s|%s|\n", rnum, hop, ms, ip, as, bracket, desc
+            }
+        }
+    }'
+return 0
 fi
 retry_count=$((retry_count+1))
-[[ $retry_count -lt $max_retries ]]&&sleep 1
+[[ $retry_count -lt $max_retries ]]&&sleep 2
 done
+output=$(timeout -s SIGKILL 30 nexttrace -d disable-geoip -p 80 -q 3 -"$ipv" "$tmode" --raw --psize 1400 "$domain" 2>/dev/null)
+if ! grep -qE '^[0-9]+\|[0-9a-fA-F.:]+\|' <<<"$output";then
+output=$(timeout -s SIGKILL 30 nexttrace -d disable-geoip -p 80 -q 3 -"$ipv" "$tmode" --raw "$domain" 2>/dev/null)
+fi
 local raw_hops
 raw_hops=$(awk -F'|' '
     $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9a-fA-F.:]+$/ {
@@ -1870,7 +1959,7 @@ rdomain[1]="${pcode[$mode_route_pv]}-ct-v$ipv.ip.zstaticcdn.com"
 rdomain[2]="${pcode[$mode_route_pv]}-cu-v$ipv.ip.zstaticcdn.com"
 rdomain[3]="${pcode[$mode_route_pv]}-cm-v$ipv.ip.zstaticcdn.com"
 fi
-local max_threads=6
+local max_threads=3
 local available_memory=1024
 [[ "$(uname)" != "Darwin" ]]&&available_memory=$(free -m|awk '/Mem:/ {print $7}')
 local max_threads_by_memory=$(echo "$available_memory / 28"|bc)
@@ -1886,7 +1975,7 @@ if ((current_threads>=max_threads));then
 wait -n
 ((current_threads--))
 else
-sleep 0.3
+sleep 1
 fi
 done
 wait)
@@ -1945,6 +2034,25 @@ vara=${vara#0}
 [[ ${rmresu[$ii${rmcnhop[$ii]}3]} == "AS17676" ]]&&rmcnhop[$ii]=$(printf "%02d" "$((vara+1))")
 case "${rmresu[$ii${rmcnhop[$ii]}3]}" in
 "AS4134")rmcn[$ii]="163"
+local _has20297=0
+local _vstart="${rmcnhop[$ii]:-1}"
+local _vend="${rmmaxhop[$ii]:-0}"
+_vstart=${_vstart#0}; _vend=${_vend#0}
+for ((thop=_vstart; thop<=_vend; thop++));do
+hop=$(printf "%02d" "$thop")
+[[ ${rmresu[$ii${hop}2]} == 202.97* ]]&&_has20297=1
+done
+if [[ ${rmallasn[$ii]} == *AS23764* && $_has20297 -eq 0 ]];then
+rmcn[$ii]="CTGGIA"
+elif [[ ${rmallasn[$ii]} == *AS4809* && $_has20297 -eq 0 ]];then
+rmcn[$ii]="CN2GIA"
+elif [[ ${rmallasn[$ii]} == *AS4809* || ${rmallasn[$ii]} == *AS23764* ]];then
+rmcn[$ii]="CN2GT"
+elif [[ ${rmallasn[$ii]} == *AS9929* ]];then
+rmcn[$ii]="9929"
+elif [[ ${rmallasn[$ii]} == *AS58807* ]];then
+rmcn[$ii]="CMIN2"
+fi
 ;;
 "AS4837")rmcn[$ii]="4837"
 local vara="${rmcnhop[$ii]:-0}"
