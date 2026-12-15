@@ -237,7 +237,7 @@ sconn[upstreams]="Upstreams Counts: "
 sconn[peers]="Peers Counts: "
 sdelay[title]="4. China Mainland TCP Delay (${Font_I}CT|CU|CM Step=80ms$Font_Suffix)      "
 sdelay[pingmode]="$(printf '%8s'|tr ' ' '*')China Telecom$(printf '%13s'|tr ' ' '*')China Unicom$(printf '%14s'|tr ' ' '*')China Mobile$(printf '%8s'|tr ' ' '*')"
-sroute[title]="5. Route to China Mainland (NextTrace API)"
+sroute[title]="5. Route to China Mainland (Local GeoIP)"
 sroute[ct]="CTel"
 sroute[cu]="CUni"
 sroute[cm]="CMob"
@@ -335,7 +335,7 @@ sconn[upstreams]="上游数量："
 sconn[peers]="对等互联数量："
 sdelay[title]="四、三网TCP大包延迟（$Font_I依次为电信|联通|移动 Step=80ms$Font_Suffix） "
 sdelay[pingmode]="$(printf '%12s'|tr ' ' '*')电 信$(printf '%21s'|tr ' ' '*')联 通$(printf '%21s'|tr ' ' '*')移 动$(printf '%11s'|tr ' ' '*')"
-sroute[title]="五、三网回程路由（${Font_I}NextTrace API$Font_Suffix）"
+sroute[title]="五、三网回程路由（${Font_I}本地 GeoIP 库$Font_Suffix）"
 sroute[ct]="电信"
 sroute[cu]="联通"
 sroute[cm]="移动"
@@ -1238,60 +1238,66 @@ fi
 done
 ((count%resu_per_line!=0))&&echo
 }
+trace_geo_lookup(){
+local lang="${YY:-cn}"
+local payload
+payload=$(jq -Rn --arg lang "$lang" '{lang:$lang, ips: ([inputs | select(length > 0)] | unique)}') || { echo '{}'; return; }
+[[ $(jq '.ips | length' <<<"$payload" 2>/dev/null) -gt 0 ]] || { echo '{}'; return; }
+curl $CurlARG -fsS --max-time 10 -H "Content-Type: application/json" -d "$payload" "https://nodequality.org/api/v1/trace-geo" 2>/dev/null || echo '{}'
+}
 nexttrace_test(){
 local domain="$1"
 local rmode="$2"
 local rnum="$3"
 local ipv="$4"
 local response
-local max_retries=4
+local max_retries=2
 local retry_count=0
 while [[ $retry_count -lt $max_retries ]];do
 local extra_args=(--psize 1400)
-if ((retry_count==2));then
-extra_args=()
-elif ((retry_count>=3));then
-extra_args=(-d IP.SB)
-fi
-response=$(timeout -s SIGKILL 40 nexttrace -p 80 -q 4 -"$ipv" --"$rmode" --raw "${extra_args[@]}" "$domain" 2>/dev/null)
-if [[ $response != *"please try again later"* && $response != *"rate limit"* && $response != *"Quota"* && $response != *"API Server Error"* && $response != *"网络故障"* ]]&&grep -qE '^[0-9]+\|[^*|]+\|[^|]*\|[^|]*\|[0-9]+\|' <<<"$response";then
+((retry_count>=1))&&extra_args=()
+response=$(timeout -s SIGKILL 30 nexttrace -d disable-geoip -p 80 -q 3 -"$ipv" --"$rmode" --raw "${extra_args[@]}" "$domain" 2>/dev/null)
+if grep -qE '^[0-9]+\|[0-9a-fA-F.:]+\|' <<<"$response";then
 break
 fi
 retry_count=$((retry_count+1))
-[[ $retry_count -lt $max_retries ]]&&sleep $((retry_count*2))
+[[ $retry_count -lt $max_retries ]]&&sleep 1
 done
+local raw_hops
+raw_hops=$(awk -F'|' '
+    $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9a-fA-F.:]+$/ && !seen[$1] {
+        seen[$1] = 1
+        printf "%s|%s\n", $1, $2
+    }' <<<"$response")
+local geo_json
+geo_json=$(awk -F'|' '{print $2}' <<<"$raw_hops" | trace_geo_lookup)
 declare -A ips asns regions orgs
 local max_hop=0
 local cn_hop=0
 local all_asn=""
 local tresucn=""
 local tresuww="NoData"
-while IFS= read -r line;do
-if [[ $line != *"|"* ]];then
-continue
-fi
-IFS='|' read -r -a elements <<<"$line"
-local hop="${elements[0]}"
+while IFS='|' read -r hop ip asn country region org;do
 [[ $hop =~ ^[0-9]+$ ]]||continue
-local ip="${elements[1]}"
-local asn="${elements[4]}"
 [[ $asn =~ ^[0-9]+$ ]]||asn=""
-local region="${elements[5]}"
-[[ ${elements[6]} == "香港" || ${elements[6]} == "澳门" || ${elements[6]} == "台湾" || ${elements[6]} == "Hong Kong" || ${elements[6]} == "Macau" || ${elements[6]} == "Macao" || ${elements[6]} == "Taiwan" ]]&&region="${elements[6]}"
-local org="${elements[9]}"
+local loc="$country"
+[[ $region == "香港" || $region == "澳门" || $region == "台湾" || $region == "Hong Kong" || $region == "Macau" || $region == "Macao" || $region == "Taiwan" ]]&&loc="$region"
 [[ -n ${ips[$hop]} ]]&&continue
 [[ $ip == 59.43.* ]]&&asn="4809"
 [[ $org == *CTGNet* ]]&&asn="23764"
-[[ $cn_hop == 0 && ($region == *中国* || $region == *China*) && $region != *香港* && $region != *澳门* && $region != *台湾* && $region != *"Hong Kong"* && $region != *Macau* && $region != *Macao* && $region != *Taiwan* ]]&&cn_hop=$hop
+[[ $cn_hop == 0 && ($loc == *中国* || $loc == *China*) && $loc != *香港* && $loc != *澳门* && $loc != *台湾* && $loc != *"Hong Kong"* && $loc != *Macau* && $loc != *Macao* && $loc != *Taiwan* ]]&&cn_hop=$hop
 [[ -n $asn ]]&&all_asn="${all_asn}AS$asn "
 ips["$hop"]="$ip"
 asns["$hop"]="$asn"
-regions["$hop"]="$region"
+regions["$hop"]="$loc"
 orgs["$hop"]="$org"
 if ((hop>max_hop));then
 max_hop="$hop"
 fi
-done <<<"$response"
+done < <(jq -Rr --argjson g "$geo_json" '
+    select(length > 0) | split("|") as $p | ($g[$p[1]] // {}) as $e |
+    "\($p[0])|\($p[1])|\($e.asn // "")|\($e.country // "")|\($e.region // "")|\($e.org // "")"
+' <<<"$raw_hops")
 [[ $cn_hop == 0 || $cn_hop == $max_hop ]]&&tresucn="Hidden"
 [[ ${asns[$cn_hop]} == "17676" ]]&&cn_hop=$((cn_hop+1))
 case "${asns[$cn_hop]}" in
@@ -1545,7 +1551,7 @@ rdomain[6]="sh-cm-v$ipv.ip.zstaticcdn.com"
 rdomain[7]="gd-ct-v$ipv.ip.zstaticcdn.com"
 rdomain[8]="gd-cu-v$ipv.ip.zstaticcdn.com"
 rdomain[9]="gd-cm-v$ipv.ip.zstaticcdn.com"
-local max_threads=4
+local max_threads=6
 local available_memory=1024
 [[ "$(uname)" != "Darwin" ]]&&available_memory=$(free -m|awk '/Mem:/ {print $7}')
 local max_threads_by_memory=$(echo "$available_memory / 28"|bc)
@@ -1566,7 +1572,7 @@ if ((current_threads>=max_threads));then
 wait -n
 ((current_threads--))
 else
-sleep 1
+sleep 0.3
 fi
 done
 wait)
@@ -1774,61 +1780,53 @@ case "$rmode" in
 2)tmode="--udp"
 esac
 local output
-local clean_output
-local max_retries=4
+local max_retries=2
 local retry_count=0
 while [[ $retry_count -lt $max_retries ]];do
 local extra_args=(--psize 1400)
-if ((retry_count==2));then
-extra_args=()
-elif ((retry_count>=3));then
-extra_args=(-d IP.SB)
-fi
-output=$(timeout -s SIGKILL 40 nexttrace -p 80 -q 4 -"$ipv" "$tmode" "${extra_args[@]}" "$domain" 2>/dev/null)
-clean_output=$(echo "$output"|sed 's/\x1b\[[0-9;]*m//g')
-if [[ $clean_output != *"please try again later"* && $clean_output != *"rate limit"* && $clean_output != *"Quota"* && $clean_output != *"API Server Error"* && $clean_output != *"网络故障"* ]]&&grep -qE '^[[:space:]]*[0-9]+[[:space:]]+[0-9a-fA-F.:]+[[:space:]].*AS[0-9]+' <<<"$clean_output";then
+((retry_count>=1))&&extra_args=()
+output=$(timeout -s SIGKILL 30 nexttrace -d disable-geoip -p 80 -q 3 -"$ipv" "$tmode" --raw "${extra_args[@]}" "$domain" 2>/dev/null)
+if grep -qE '^[0-9]+\|[0-9a-fA-F.:]+\|' <<<"$output";then
 break
 fi
 retry_count=$((retry_count+1))
-[[ $retry_count -lt $max_retries ]]&&sleep $((retry_count*2))
+[[ $retry_count -lt $max_retries ]]&&sleep 1
 done
-output="$clean_output"
-echo "$output"|awk -v rnum="$rnum" '
-    /hops max|traceroute to/ { started = 1; next }
-    {
-        if (!started) next
-        if ($1 ~ /^[0-9]+$/) {
-            hop = $1
-            ip = $2
-            if (ip != "*" && ip ~ /^[0-9a-fA-F.:]+$/) {
-                as = ""
-                bracket = ""
-                desc = ""
-                ms = ""
-                # Extract AS information
-                for (i = 3; i <= NF; i++) {
-                    if ($i ~ /^AS[0-9]+$/) {
-                        as = $i
-                    } else if ($i ~ /^\[.*\]$/) {
-                        bracket = $i
-                    } else {
-                        desc = desc " " $i
-                    }
-                }
-                # 去除 desc 开头的空格
-                sub(/^ /, "", desc)
-                # Get the first millisecond value from the next line
-                getline next_line
-                if (next_line ~ /[0-9]+\.[0-9]+ ms/) {
-                    match(next_line, /[0-9]+\.[0-9]+ ms/)
-                    ms = substr(next_line, RSTART, RLENGTH)
-                    gsub(/ /, "", ms)
-                }
-                # Print the formatted result
-                printf "|%s|%s|%s|%s|%s|%s|%s|\n", rnum, hop, ms, ip, as, bracket, desc
-            }
+local raw_hops
+raw_hops=$(awk -F'|' '
+    $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9a-fA-F.:]+$/ {
+        h = $1
+        if (!(h in hop_ip)) {
+            hop_ip[h] = $2
+            hop_rdns[h] = $3
+            hop_ms[h] = $4
+            order[++n] = h
+        } else {
+            if (hop_rdns[h] == "" && $3 != "") hop_rdns[h] = $3
+            if (hop_ms[h] == "" && $4 != "") hop_ms[h] = $4
         }
-    }'
+    }
+    END {
+        for (i = 1; i <= n; i++) {
+            h = order[i]
+            ms = (hop_ms[h] != "" ? hop_ms[h] "ms" : "")
+            printf "%s|%s|%s|%s\n", h, ms, hop_ip[h], hop_rdns[h]
+        }
+    }' <<<"$output")
+[[ -z $raw_hops ]]&&return
+local geo_json
+geo_json=$(awk -F'|' '{print $3}' <<<"$raw_hops" | trace_geo_lookup)
+jq -Rr --arg rnum "$rnum" --argjson g "$geo_json" '
+    select(length > 0) | split("|") as $p | ($g[$p[2]] // {}) as $e |
+    (if ($e.asn // "") != "" then "AS" + $e.asn else "" end) as $as |
+    ($e.tag // "") as $tag |
+    ($e.desc // "") as $base_desc |
+    ($p[3] // "") as $rdns |
+    (if $base_desc != "" and $rdns != "" then $base_desc + " " + $rdns
+     elif $base_desc != "" then $base_desc
+     else $rdns end) as $desc |
+    "|\($rnum)|\($p[0])|\($p[1])|\($p[2])|\($as)|\($tag)|\($desc)|"
+' <<<"$raw_hops"
 }
 get_route_mode(){
 ibar_step=19
@@ -1872,7 +1870,7 @@ rdomain[1]="${pcode[$mode_route_pv]}-ct-v$ipv.ip.zstaticcdn.com"
 rdomain[2]="${pcode[$mode_route_pv]}-cu-v$ipv.ip.zstaticcdn.com"
 rdomain[3]="${pcode[$mode_route_pv]}-cm-v$ipv.ip.zstaticcdn.com"
 fi
-local max_threads=3
+local max_threads=6
 local available_memory=1024
 [[ "$(uname)" != "Darwin" ]]&&available_memory=$(free -m|awk '/Mem:/ {print $7}')
 local max_threads_by_memory=$(echo "$available_memory / 28"|bc)
@@ -1888,7 +1886,7 @@ if ((current_threads>=max_threads));then
 wait -n
 ((current_threads--))
 else
-sleep 1
+sleep 0.3
 fi
 done
 wait)
