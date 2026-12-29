@@ -246,7 +246,7 @@ sroute[sh]="SH "
 sroute[gz]="GZ "
 sroute[tcp]="TCP:  "
 sroute[udp]="UDP:  "
-sspeedtest[title]="6. CN Speed    $Font_I${Font_U}Send$Font_Suffix ${Font_I}Delay$Font_Suffix    $Font_I${Font_U}Recv$Font_Suffix ${Font_I}Delay$Font_Suffix||Unit: ${Font_U}Mbps$Font_Suffix ms  $Font_I${Font_U}Send$Font_Suffix ${Font_I}Delay$Font_Suffix    $Font_I${Font_U}Recv$Font_Suffix ${Font_I}Delay$Font_Suffix"
+sspeedtest[title]="6. CN Speed  $Font_I${Font_U}Send$Font_Suffix ${Font_I}Delay ${Font_U}Recv$Font_Suffix ${Font_I}Delay Retr$Font_Suffix||Unit:${Font_U}Mbps$Font_Suffix ms $Font_I${Font_U}Send$Font_Suffix ${Font_I}Delay ${Font_U}Recv$Font_Suffix ${Font_I}Delay Retr$Font_Suffix"
 sspeedtest[failed]="${Font_Yellow}Domestic speedtest could not be completed.$Font_Suffix"
 siperf[title]="7. Global Network   $Font_I${Font_U}Send$Font_Suffix ${Font_I}Retr ${Font_U}Recv$Font_Suffix ${Font_I}Retr$Font_Suffix||Unit: ms ${Font_U}Mbps$Font_Suffix$Font_I Delay ${Font_U}Send$Font_Suffix ${Font_I}Retr ${Font_U}Recv$Font_Suffix ${Font_I}Retr$Font_Suffix"
 siperf[send]=" Send"
@@ -344,7 +344,7 @@ sroute[sh]="上海"
 sroute[gz]="广州"
 sroute[tcp]="TCP："
 sroute[udp]="UDP："
-sspeedtest[title]="六、国内测速   $Font_I$Font_U发送$Font_Suffix  $Font_I延迟$Font_Suffix    $Font_I$Font_U接收$Font_Suffix  $Font_I延迟$Font_Suffix||单位：${Font_U}Mbps$Font_Suffix ms  $Font_I$Font_U发送$Font_Suffix  $Font_I延迟$Font_Suffix    $Font_I$Font_U接收$Font_Suffix  $Font_I延迟$Font_Suffix"
+sspeedtest[title]="六、国内测速  $Font_I$Font_U发送$Font_Suffix ${Font_I}延迟  ${Font_U}接收$Font_Suffix ${Font_I}延迟 重传$Font_Suffix||单位：${Font_U}Mbps$Font_Suffix ms $Font_I$Font_U发送$Font_Suffix ${Font_I}延迟  ${Font_U}接收$Font_Suffix ${Font_I}延迟 重传$Font_Suffix"
 sspeedtest[failed]="$Font_Yellow国内单线程测速未完成。$Font_Suffix"
 siperf[title]="七、国际互连   $Font_I延迟 $Font_U发送$Font_Suffix $Font_I重传 $Font_U接收$Font_Suffix $Font_I重传$Font_Suffix||单位：ms ${Font_U}Mbps$Font_Suffix$Font_I  延迟 $Font_U发送$Font_Suffix $Font_I重传 $Font_U接收$Font_Suffix $Font_I重传$Font_Suffix"
 siperf[send]="之发送"
@@ -2335,6 +2335,61 @@ result="1m+"
 fi
 echo "$color$(printf '%6s' "$result")$Font_Suffix"
 }
+convert_cn_delay(){
+local num="$1"
+local spd="${2:--1}"
+local color result
+if [[ ! $num =~ ^-?[0-9]+$ ]];then
+echo -e "$Font_Red    -$Font_Suffix"
+return
+fi
+if [ "$num" -lt 0 ];then
+if [[ $spd =~ ^-?[0-9]+$ && $spd -ge 0 ]];then
+echo -e "$Font_Red    -$Font_Suffix"
+else
+echo -e "${Font_Red}RROR $Font_Suffix"
+fi
+return
+fi
+if [[ $num -eq 0 ]];then
+color=$Font_Red
+elif [[ $num -ge 1 && $num -le 150 ]];then
+color=$Font_Green
+elif [[ $num -ge 151 && $num -le 240 ]];then
+color=$Font_Yellow
+else
+color=$Font_Red
+fi
+if [[ $num -lt 1000 ]];then
+result=$num
+elif [[ $num -ge 1000 && $num -lt 10000 ]];then
+result="${num:0:1}k"
+else
+result="10k+"
+fi
+echo "$color$(printf '%5s' "$result")$Font_Suffix"
+}
+convert_cn_retr(){
+local raw="$1"
+local num color formatted
+if [[ ! $raw =~ ^[0-9]+([.][0-9]+)?$ ]];then
+echo -e "$Font_Red    -$Font_Suffix"
+return
+fi
+if LC_ALL=C awk -v v="$raw" 'BEGIN{exit !(v < 5)}';then
+color=$Font_Green
+elif LC_ALL=C awk -v v="$raw" 'BEGIN{exit !(v < 20)}';then
+color=$Font_Yellow
+else
+color=$Font_Red
+fi
+formatted=$(LC_ALL=C awk -v v="$raw" 'BEGIN{
+  if (v > 100) v = 100
+  if (v < 9.95) printf " %3.1f%%", v
+  else printf "%4.0f%%", v
+}')
+echo "$color$formatted$Font_Suffix"
+}
 tcpquality_speedtest_json() {
   local csv="$1"
   jq -Rn --arg lang "$YY" '
@@ -2348,6 +2403,9 @@ tcpquality_speedtest_json() {
     def metric($factor):
       (tonumber? // -1) as $value
       | if $value >= 0 then ($value * $factor | round | tostring) else "null" end;
+    def pct_metric:
+      (sub("%$"; "") | tonumber? // -1) as $value
+      | if $value >= 0 then ($value | tostring) else "null" end;
     [inputs | split(",") | select(.[0] == "三网单线程速度") as $row
       | {
           City: (if $row[1] == "IPv6" then ($row[3] | sub("移动$"; "")) else $row[3] end | city_name),
@@ -2357,6 +2415,7 @@ tcpquality_speedtest_json() {
           SendDelay: ($row[13] | metric(0.5)),
           ReceiveSpeed: ($row[9] | metric(1000000)),
           ReceiveDelay: ($row[15] | metric(0.5)),
+          Retrans: ($row[8] | pct_metric),
           Status: $row[6]
         }]
   ' <"$csv"
@@ -2462,24 +2521,27 @@ show_speedtest() {
     printf '%b\n' "${sspeedtest[failed]}"
     return
   fi
-  local name width send send_delay receive receive_delay status padding label metrics i right split
+  local name width send send_delay receive receive_delay retrans status padding label metrics i right split
   local -a nodes=()
-  while IFS=$'\t' read -r name width send send_delay receive receive_delay status; do
-    padding=$((13 - width))
+  while IFS=$'\t' read -r name width send send_delay receive receive_delay retrans status; do
+    padding=$((12 - width))
     [[ $padding -ge 0 ]] || padding=0
     printf -v label '%b%s%*s%b' "$Font_Cyan" "$name" "$padding" '' "$Font_Suffix"
     if [[ "$status" == "SKIP" ]]; then
-      printf -v metrics '%6s%6s  %6s%6s' '-' '-' '-' '-'
+      printf -v metrics '%6s%5s%6s%5s%5s' '-' '-' '-' '-' '-'
     else
       [[ "$send" != "null" ]] || send=-1
+      [[ "$send_delay" != "null" ]] || send_delay=-1
       [[ "$receive" != "null" ]] || receive=-1
-      printf -v metrics '%b%b  %b%b' "$(convert_b2m "$send")" "$(convert_delay "$send_delay")" \
-        "$(convert_b2m "$receive")" "$(convert_delay "$receive_delay")"
+      [[ "$receive_delay" != "null" ]] || receive_delay=-1
+      printf -v metrics '%b%b%b%b%b' "$(convert_b2m "$send")" "$(convert_cn_delay "$send_delay" "$send")" \
+        "$(convert_b2m "$receive")" "$(convert_cn_delay "$receive_delay" "$receive")" \
+        "$(convert_cn_retr "$retrans")"
     fi
     nodes+=("$label$metrics")
   done < <(jq -r --arg lang "$YY" '
     .[] | (if $lang == "en" then .City + " " + .Provider else .City + .Provider end) as $name
-    | [$name, ($name | gsub("\\p{Han}"; "  ") | length), .SendSpeed, .SendDelay, .ReceiveSpeed, .ReceiveDelay, .Status]
+    | [$name, ($name | gsub("\\p{Han}"; "  ") | length), .SendSpeed, .SendDelay, .ReceiveSpeed, .ReceiveDelay, (.Retrans // "null"), .Status]
     | @tsv
   ' <<<"$speedtest_data")
   split=$(( (${#nodes[@]} + 1) / 2 ))
