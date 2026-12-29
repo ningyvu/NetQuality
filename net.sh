@@ -697,7 +697,16 @@ local max_len=$((80-indent))
 local indent_spaces=$(printf '%*s' $indent)
 local result=""
 while [[ ${#text} -gt $max_len ]];do
-local cut_pos=$(echo "${text:0:max_len}"|awk '{print length($0)-length($NF)}')
+local chunk="${text:0:max_len}"
+local cut_pos=$(echo "$chunk"|awk '{print length($0)-length($NF)}')
+if [[ ! $cut_pos =~ ^[0-9]+$ || $cut_pos -le 0 ]];then
+local slash_prefix="${chunk%/*}"
+if [[ $slash_prefix != "$chunk" && $((${#slash_prefix}+1)) -ge $((max_len/3)) ]];then
+cut_pos=$((${#slash_prefix}+1))
+else
+cut_pos=$max_len
+fi
+fi
 result+="${text:0:cut_pos}\n\r$indent_spaces"
 text="${text:$((cut_pos))}"
 done
@@ -2601,7 +2610,7 @@ fi
 fi
 [[ -n $fullcountry && $fullcountry != "null" ]]&&echo -ne "\r$Font_Cyan${sbgp[country]}$Font_Green$(wrap_text 20 "$fullcountry")$Font_Suffix\n"
 [[ -n ${bgp[address]} && ${bgp[address]} != "null" ]]&&echo -ne "\r$Font_Cyan${sbgp[address]}$Font_Green$(wrap_text 20 "${bgp[address]}")$Font_Suffix\n"
-[[ -n ${bgp[geofeed]} && ${bgp[geofeed]} != "null" ]]&&echo -ne "\r$Font_Cyan${sbgp[geofeed]}$Font_Green${bgp[geofeed]}$Font_Suffix\n"
+[[ -n ${bgp[geofeed]} && ${bgp[geofeed]} != "null" ]]&&echo -ne "\r$Font_Cyan${sbgp[geofeed]}$Font_Green$(wrap_text 20 "${bgp[geofeed]}")$Font_Suffix\n"
 local neighborresu=""
 if [[ ${bgp[neighbortotal]} -gt 0 && -n ${bgp[neighboractive]} ]];then
 neighbor_ratio=$(echo "scale=2; ${bgp[neighboractive]}/${bgp[neighbortotal]}"|bc)
